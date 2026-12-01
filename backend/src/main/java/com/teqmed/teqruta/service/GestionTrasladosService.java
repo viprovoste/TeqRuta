@@ -201,7 +201,7 @@ public class GestionTrasladosService {
     }
 
     public ResumenFinanzasResponse construirResumenRentabilidad(UsuarioAutenticado sesion) {
-        if (!sesion.tieneAlgunRol(RolUsuario.JEFE_SERVICIO, RolUsuario.ADMIN)) {
+        if (!sesion.tieneAlgunRol(RolUsuario.FINANZAS, RolUsuario.JEFE_SERVICIO, RolUsuario.ADMIN)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Perfil sin acceso a indicadores financieros de contratos.");
         }
 

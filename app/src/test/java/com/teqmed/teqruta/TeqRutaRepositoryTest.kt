@@ -56,47 +56,80 @@ class AlmacenamientoEnMemoriaFalso : AlmacenamientoLocal {
 
 class TeqRutaRepositoryTest : StringSpec({
 
-    "login y sincronizacion con API REST guardan token firmado y suben traslados pendientes" {
+    "loginRemoto debe autenticar contra la API y almacenar el token firmado en memoria" {
         val mockApi = mockk<TeqRutaApiService>()
         val localFalso = AlmacenamientoEnMemoriaFalso()
         val proveedor = ProveedorRetrofit()
 
-        coEvery { mockApi.login(any()) } returns AuthResponseDto(
+        val respuestaEsperada = AuthResponseDto(
             token = "header.payload.firmaValida",
             usuario = UsuarioRemotoDto("U01", "Juan Pérez", "juan.perez@teqmed.cl", RolUsuario.TECNICO)
         )
-        coEvery { mockApi.obtenerVehiculos() } returns localFalso.vehiculos
-        coEvery { mockApi.obtenerDestinos() } returns localFalso.destinos
-        coEvery { mockApi.obtenerTarifas() } returns ParametrosTarifa(1350, 160, "01-12-2026")
-        coEvery { mockApi.sincronizarTraslados(any()) } returns localFalso.traslados.map { it.copy(sincronizado = true) }
+        coEvery { mockApi.login(any()) } returns respuestaEsperada
 
-        val repo = TeqRutaRepository(local = localFalso, proveedorRetrofit = proveedor, apiOverride = mockApi)
+        val repo = TeqRutaRepository(
+            local = localFalso,
+            proveedorRetrofit = proveedor,
+            apiOverride = mockApi
+        )
 
         runTest {
-            repo.loginRemoto("juan.perez@teqmed.cl", "123456").isSuccess shouldBe true
+            val res = repo.loginRemoto("juan.perez@teqmed.cl", "123456")
+            res.isSuccess shouldBe true
             repo.obtenerTokenEnMemoria() shouldBe "header.payload.firmaValida"
+        }
+    }
 
-            repo.sincronizarCatalogosYTrasladosRemotos(RolUsuario.TECNICO).isSuccess shouldBe true
+    "sincronizarCatalogosYTrasladosRemotos envia pendientes offline al backend y actualiza cache local" {
+        val mockApi = mockk<TeqRutaApiService>()
+        val localFalso = AlmacenamientoEnMemoriaFalso()
+        val proveedor = ProveedorRetrofit().apply { tokenSesion = "token_activo" }
+
+        val tarifaServidor = ParametrosTarifa(1350, 160, "30-11-2026 10:00")
+        val sincronizadosServidor = localFalso.traslados.map { it.copy(sincronizado = true) }
+
+        coEvery { mockApi.obtenerVehiculos() } returns localFalso.vehiculos
+        coEvery { mockApi.obtenerDestinos() } returns localFalso.destinos
+        coEvery { mockApi.obtenerTarifas() } returns tarifaServidor
+        coEvery { mockApi.sincronizarTraslados(any()) } returns sincronizadosServidor
+
+        val repo = TeqRutaRepository(
+            local = localFalso,
+            proveedorRetrofit = proveedor,
+            apiOverride = mockApi
+        )
+
+        runTest {
+            val res = repo.sincronizarCatalogosYTrasladosRemotos(RolUsuario.TECNICO)
+            res.isSuccess shouldBe true
             localFalso.tarifas.precioCombustibleLitro shouldBe 1350
+            localFalso.traslados.all { it.sincronizado } shouldBe true
             coVerify(exactly = 1) { mockApi.sincronizarTraslados(any()) }
         }
     }
 
-    "consulta de API externa mindicador calcula referencia de combustible sin pisar tarifa local" {
+    "consultarReferenciaCombustiblePublica consume API externa sin alterar la tarifa oficial local" {
         val mockExterna = mockk<IndicadoresApiService>()
         val localFalso = AlmacenamientoEnMemoriaFalso()
 
         coEvery { mockExterna.consultarIndicadores() } returns MindicadorResponseDto(
             version = "1.7.0",
-            dolar = IndicadorItemDto(codigo = "dolar", valor = 965.4, fecha = "2026-12-01"),
-            uf = IndicadorItemDto(codigo = "uf", valor = 38120.0, fecha = "2026-12-01")
+            dolar = IndicadorItemDto(codigo = "dolar", valor = 965.4, fecha = "2026-11-30T04:00:00.000Z"),
+            uf = IndicadorItemDto(codigo = "uf", valor = 38120.0, fecha = "2026-11-30T04:00:00.000Z")
         )
 
-        val repo = TeqRutaRepository(local = localFalso, indicadoresOverride = mockExterna)
+        val repo = TeqRutaRepository(
+            local = localFalso,
+            indicadoresOverride = mockExterna
+        )
 
         runTest {
-            val ref = repo.consultarReferenciaCombustiblePublica().getOrThrow()
+            val res = repo.consultarReferenciaCombustiblePublica()
+            res.isSuccess shouldBe true
+            val ref = res.getOrThrow()
+            ref.valorDolarClp shouldBe 965.4
             ref.litro93ReferencialClp.shouldBeBetween(950, 2200)
+            // Verifica que no haya sobreescrito la tarifa propia del sistema
             localFalso.tarifas.precioCombustibleLitro shouldBe 1320
         }
     }

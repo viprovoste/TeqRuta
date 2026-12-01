@@ -83,6 +83,13 @@ class TeqRutaDataStore(private val context: Context) : AlmacenamientoLocal {
             ),
             Usuario(
                 id = "U04",
+                nombre = "Marcela Lagos",
+                correo = "gerencia@teqmed.cl",
+                clave = "123456",
+                rol = RolUsuario.FINANZAS
+            ),
+            Usuario(
+                id = "U05",
                 nombre = "Diego Muñoz",
                 correo = "diego.munoz@teqmed.cl",
                 clave = "123456",

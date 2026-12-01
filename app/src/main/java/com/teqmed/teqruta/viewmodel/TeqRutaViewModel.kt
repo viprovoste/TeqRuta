@@ -16,7 +16,9 @@ import com.teqmed.teqruta.model.DestinoFormUiState
 import com.teqmed.teqruta.model.EstadoAuditoria
 import com.teqmed.teqruta.model.LoginErrores
 import com.teqmed.teqruta.model.LoginUiState
+import com.teqmed.teqruta.model.ModoAutenticacion
 import com.teqmed.teqruta.model.ParametrosTarifa
+import com.teqmed.teqruta.model.PerfilUiState
 import com.teqmed.teqruta.model.RolUsuario
 import com.teqmed.teqruta.model.TarifaErrores
 import com.teqmed.teqruta.model.TarifaFormUiState
@@ -92,6 +94,9 @@ class TeqRutaViewModel(
 
     private val _loginState = MutableStateFlow(LoginUiState())
     val loginState: StateFlow<LoginUiState> = _loginState
+
+    private val _perfilState = MutableStateFlow(PerfilUiState())
+    val perfilState: StateFlow<PerfilUiState> = _perfilState
 
     private val _viajeState = MutableStateFlow(ViajeUiState())
     val viajeState: StateFlow<ViajeUiState> = _viajeState
@@ -294,27 +299,37 @@ class TeqRutaViewModel(
     }
 
     // ========================================================================
-    // P01: LOGIN, REGISTRO Y SESIÓN DE CADA USUARIO
+    // P01: LOGIN, REGISTRO, RECUPERACIÓN DE CLAVE Y PERFIL (4 ROLES)
     // ========================================================================
+    fun onModoAutenticacionChange(nuevoModo: ModoAutenticacion) {
+        _loginState.update {
+            it.copy(
+                modo = nuevoModo,
+                errores = LoginErrores(),
+                mensajeExito = null
+            )
+        }
+    }
+
     fun onModoRegistroChange(esRegistro: Boolean) {
-        _loginState.update { it.copy(esModoRegistro = esRegistro, errores = LoginErrores()) }
+        onModoAutenticacionChange(if (esRegistro) ModoAutenticacion.REGISTRO else ModoAutenticacion.LOGIN)
     }
 
     fun onLoginNombreChange(valor: String) {
         _loginState.update {
-            it.copy(nombre = valor.take(80), errores = it.errores.copy(nombre = null, general = null))
+            it.copy(nombre = valor.take(80), errores = it.errores.copy(nombre = null, general = null), mensajeExito = null)
         }
     }
 
     fun onLoginCorreoChange(valor: String) {
         _loginState.update {
-            it.copy(correo = valor.trim().take(100), errores = it.errores.copy(correo = null, general = null))
+            it.copy(correo = valor.trim().take(100), errores = it.errores.copy(correo = null, general = null), mensajeExito = null)
         }
     }
 
     fun onLoginClaveChange(valor: String) {
         _loginState.update {
-            it.copy(clave = valor.take(64), errores = it.errores.copy(clave = null, general = null))
+            it.copy(clave = valor.take(64), errores = it.errores.copy(clave = null, general = null), mensajeExito = null)
         }
     }
 
@@ -333,15 +348,17 @@ class TeqRutaViewModel(
         val correoDemo = cuenta?.correo ?: when (rol) {
             RolUsuario.TECNICO -> "juan.perez@teqmed.cl"
             RolUsuario.JEFE_SERVICIO -> "jefe@teqmed.cl"
+            RolUsuario.FINANZAS -> "gerencia@teqmed.cl"
             RolUsuario.ADMIN -> "admin@teqmed.cl"
         }
         _loginState.update {
             it.copy(
-                esModoRegistro = false,
+                modo = ModoAutenticacion.LOGIN,
                 correo = correoDemo,
                 clave = "123456",
                 rolSeleccionado = rol,
-                errores = LoginErrores()
+                errores = LoginErrores(),
+                mensajeExito = null
             )
         }
     }
@@ -350,10 +367,10 @@ class TeqRutaViewModel(
         val st = _loginState.value
         if (st.procesando) return
 
-        if (st.esModoRegistro) {
-            ejecutarRegistro(st, onExitoNavegar)
-        } else {
-            ejecutarLogin(st, onExitoNavegar)
+        when (st.modo) {
+            ModoAutenticacion.LOGIN -> ejecutarLogin(st, onExitoNavegar)
+            ModoAutenticacion.REGISTRO -> ejecutarRegistro(st, onExitoNavegar)
+            ModoAutenticacion.RECUPERAR_CLAVE -> ejecutarRecuperacionClave(st)
         }
     }
 
@@ -381,6 +398,7 @@ class TeqRutaViewModel(
                 },
                 onFailure = { error ->
                     if (ProveedorRetrofit.esServidorInalcanzable(error)) {
+                        // Respaldo Offline-First cuando no hay red hacia el servidor
                         val localUser = _usuarios.value.find {
                             it.correo.equals(correoLimpio, ignoreCase = true) && it.clave == st.clave
                         }
@@ -484,6 +502,83 @@ class TeqRutaViewModel(
         }
     }
 
+    private fun ejecutarRecuperacionClave(st: LoginUiState) {
+        val correoLimpio = st.correo.trim().lowercase(Locale.ROOT)
+        val nombreVerif = st.nombre.trim()
+
+        val errCorreo = ValidadorTeqRuta.validarCorreo(correoLimpio)
+        val errNombre = if (nombreVerif.length < 3) "Ingrese su nombre registrado para validar identidad" else null
+        val errClave = ValidadorTeqRuta.validarClave(st.clave)
+        val errConfirmar = if (st.confirmarClave != st.clave) "La confirmación no coincide con la nueva contraseña" else null
+
+        if (errCorreo != null || errNombre != null || errClave != null || errConfirmar != null) {
+            _loginState.update {
+                it.copy(
+                    errores = LoginErrores(
+                        nombre = errNombre,
+                        correo = errCorreo,
+                        clave = errClave,
+                        confirmarClave = errConfirmar
+                    )
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _loginState.update { it.copy(procesando = true, errores = LoginErrores()) }
+            val remoto = repository.recuperarClaveRemota(correoLimpio, nombreVerif, st.clave)
+            remoto.fold(
+                onSuccess = { msg ->
+                    actualizarClaveEnCacheLocal(correoLimpio, st.clave)
+                    _loginState.update {
+                        it.copy(
+                            modo = ModoAutenticacion.LOGIN,
+                            clave = "",
+                            confirmarClave = "",
+                            procesando = false,
+                            mensajeExito = msg,
+                            errores = LoginErrores()
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    if (ProveedorRetrofit.esServidorInalcanzable(error)) {
+                        val cuenta = _usuarios.value.find { it.correo.equals(correoLimpio, ignoreCase = true) }
+                        val primerNombre = cuenta?.nombre?.trim()?.split(" ")?.firstOrNull().orEmpty()
+                        if (cuenta == null || (!cuenta.nombre.equals(nombreVerif, true) && !nombreVerif.contains(primerNombre, true))) {
+                            _loginState.update {
+                                it.copy(
+                                    procesando = false,
+                                    errores = LoginErrores(general = "No se encontró coincidencia de correo y nombre en el respaldo local.")
+                                )
+                            }
+                        } else {
+                            actualizarClaveEnCacheLocal(correoLimpio, st.clave)
+                            _loginState.update {
+                                it.copy(
+                                    modo = ModoAutenticacion.LOGIN,
+                                    clave = "",
+                                    confirmarClave = "",
+                                    procesando = false,
+                                    mensajeExito = "Contraseña actualizada localmente. Ya puede ingresar.",
+                                    errores = LoginErrores()
+                                )
+                            }
+                        }
+                    } else {
+                        _loginState.update {
+                            it.copy(
+                                procesando = false,
+                                errores = LoginErrores(general = ProveedorRetrofit.extraerMensajeError(error))
+                            )
+                        }
+                    }
+                }
+            )
+        }
+    }
+
     private suspend fun activarSesionUsuario(usuario: Usuario, token: String?, clavePlana: String) {
         val usuarioConClave = usuario.copy(clave = clavePlana)
         val listaActualizada = if (_usuarios.value.any { it.correo.equals(usuario.correo, ignoreCase = true) }) {
@@ -499,6 +594,103 @@ class TeqRutaViewModel(
         repository.local.guardarUsuarios(listaActualizada)
         repository.local.guardarSesionActiva(usuario.correo, token)
         inicializarSeleccionPorDefectoViaje()
+    }
+
+    private suspend fun actualizarClaveEnCacheLocal(correo: String, nuevaClave: String) {
+        val nuevaLista = _usuarios.value.map {
+            if (it.correo.equals(correo, ignoreCase = true)) it.copy(clave = nuevaClave) else it
+        }
+        _usuarios.value = nuevaLista
+        repository.local.guardarUsuarios(nuevaLista)
+    }
+
+    // Edición de perfil del usuario autenticado
+    fun prepararEdicionPerfil() {
+        val actual = _usuarioActual.value ?: return
+        _perfilState.value = PerfilUiState(nombre = actual.nombre)
+    }
+
+    fun onPerfilNombreChange(valor: String) {
+        _perfilState.update { it.copy(nombre = valor.take(80), errorNombre = null) }
+    }
+
+    fun onPerfilClaveActualChange(valor: String) {
+        _perfilState.update { it.copy(claveActual = valor.take(64), errorClaveActual = null) }
+    }
+
+    fun onPerfilNuevaClaveChange(valor: String) {
+        _perfilState.update { it.copy(nuevaClave = valor.take(64), errorNuevaClave = null) }
+    }
+
+    fun guardarCambiosPerfil(onGuardado: () -> Unit = {}) {
+        val actual = _usuarioActual.value ?: return
+        val st = _perfilState.value
+        if (st.guardando) return
+
+        val nombreLimpio = st.nombre.trim().replace(Regex("\\s+"), " ")
+        val errNombre = ValidadorTeqRuta.validarNombrePersona(nombreLimpio)
+        val quiereCambiarClave = st.nuevaClave.isNotBlank()
+        val errClaveAct = if (quiereCambiarClave && st.claveActual.isBlank()) {
+            "Ingrese su contraseña actual para confirmar el cambio"
+        } else null
+        val errNuevaClave = if (quiereCambiarClave) ValidadorTeqRuta.validarClave(st.nuevaClave) else null
+
+        if (errNombre != null || errClaveAct != null || errNuevaClave != null) {
+            _perfilState.update {
+                it.copy(
+                    errorNombre = errNombre,
+                    errorClaveActual = errClaveAct,
+                    errorNuevaClave = errNuevaClave
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _perfilState.update { it.copy(guardando = true) }
+            val remoto = repository.actualizarPerfilRemoto(nombreLimpio, st.claveActual, st.nuevaClave)
+            remoto.fold(
+                onSuccess = { actualizadoRemoto ->
+                    val claveFinal = if (quiereCambiarClave) st.nuevaClave else actual.clave
+                    val consolidado = actualizadoRemoto.copy(clave = claveFinal)
+                    aplicarActualizacionPerfilLocal(consolidado)
+                    _perfilState.update { it.copy(guardando = false, claveActual = "", nuevaClave = "") }
+                    mostrarFeedbackAnimado("Perfil actualizado correctamente")
+                    onGuardado()
+                },
+                onFailure = { error ->
+                    if (ProveedorRetrofit.esServidorInalcanzable(error)) {
+                        if (quiereCambiarClave && actual.clave.isNotBlank() && actual.clave != st.claveActual) {
+                            _perfilState.update {
+                                it.copy(guardando = false, errorClaveActual = "La contraseña actual no es correcta")
+                            }
+                            return@fold
+                        }
+                        val consolidado = actual.copy(
+                            nombre = nombreLimpio,
+                            clave = if (quiereCambiarClave) st.nuevaClave else actual.clave
+                        )
+                        aplicarActualizacionPerfilLocal(consolidado)
+                        _perfilState.update { it.copy(guardando = false, claveActual = "", nuevaClave = "") }
+                        mostrarFeedbackAnimado("Perfil actualizado en respaldo local")
+                        onGuardado()
+                    } else {
+                        _perfilState.update {
+                            it.copy(guardando = false, errorNombre = ProveedorRetrofit.extraerMensajeError(error))
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private suspend fun aplicarActualizacionPerfilLocal(usuarioActualizado: Usuario) {
+        _usuarioActual.value = usuarioActualizado
+        val nuevaLista = _usuarios.value.map {
+            if (it.correo.equals(usuarioActualizado.correo, ignoreCase = true)) usuarioActualizado else it
+        }
+        _usuarios.value = nuevaLista
+        repository.local.guardarUsuarios(nuevaLista)
     }
 
     fun cerrarSesion() {

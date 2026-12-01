@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Link
@@ -57,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.teqmed.teqruta.model.ModoAutenticacion
 import com.teqmed.teqruta.model.RolUsuario
 import com.teqmed.teqruta.ui.components.CampoValidado
 import com.teqmed.teqruta.ui.theme.TeqNavyDark
@@ -66,6 +70,7 @@ import com.teqmed.teqruta.ui.theme.TeqTealSecondary
 import com.teqmed.teqruta.ui.theme.TeqWarningOrange
 import com.teqmed.teqruta.viewmodel.TeqRutaViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LoginRegistroScreen(
     navController: NavController,
@@ -76,9 +81,13 @@ fun LoginRegistroScreen(
     var mostrarPanelServidor by rememberSaveable { mutableStateOf(false) }
 
     val colorBoton by animateColorAsState(
-        targetValue = if (estado.esModoRegistro) TeqTealSecondary else TeqNavyPrimary,
+        targetValue = when (estado.modo) {
+            ModoAutenticacion.LOGIN -> TeqNavyPrimary
+            ModoAutenticacion.REGISTRO -> TeqTealSecondary
+            ModoAutenticacion.RECUPERAR_CLAVE -> TeqWarningOrange
+        },
         animationSpec = tween(durationMillis = 350),
-        label = "color_boton_login"
+        label = "color_boton_auth"
     )
 
     Column(
@@ -121,7 +130,7 @@ fun LoginRegistroScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Configuración rápida de URL para conectar celular por ngrok antes de hacer login
+        // Indicador de estado de conexión API REST / Ngrok desplegable antes de hacer login
         Surface(
             color = if (conexion.conectadoOnline) Color(0xFFE8F8F5) else Color(0xFFFFF3E0),
             shape = RoundedCornerShape(20.dp)
@@ -203,27 +212,52 @@ fun LoginRegistroScreen(
             colors = CardDefaults.cardColors(containerColor = Color.White)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                TabRow(selectedTabIndex = if (estado.esModoRegistro) 1 else 0) {
+                TabRow(
+                    selectedTabIndex = when (estado.modo) {
+                        ModoAutenticacion.LOGIN -> 0
+                        ModoAutenticacion.REGISTRO -> 1
+                        ModoAutenticacion.RECUPERAR_CLAVE -> 0
+                    }
+                ) {
                     Tab(
-                        selected = !estado.esModoRegistro,
-                        onClick = { viewModel.onModoRegistroChange(false) },
+                        selected = estado.modo == ModoAutenticacion.LOGIN,
+                        onClick = { viewModel.onModoAutenticacionChange(ModoAutenticacion.LOGIN) },
                         text = { Text("Iniciar Sesión", fontWeight = FontWeight.SemiBold) }
                     )
                     Tab(
-                        selected = estado.esModoRegistro,
-                        onClick = { viewModel.onModoRegistroChange(true) },
-                        text = { Text("Registrar Usuario", fontWeight = FontWeight.SemiBold) }
+                        selected = estado.modo == ModoAutenticacion.REGISTRO,
+                        onClick = { viewModel.onModoAutenticacionChange(ModoAutenticacion.REGISTRO) },
+                        text = { Text("Registrar Cuenta", fontWeight = FontWeight.SemiBold) }
                     )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                AnimatedVisibility(visible = estado.esModoRegistro) {
+                if (estado.esModoRecuperacion) {
+                    Text(
+                        text = "Recuperación de Contraseña",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TeqNavyDark
+                    )
+                    Text(
+                        text = "Ingrese su correo registrado y su nombre para establecer una nueva clave.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.DarkGray
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                AnimatedVisibility(visible = estado.esModoRegistro || estado.esModoRecuperacion) {
                     Column {
                         CampoValidado(
                             valor = estado.nombre,
                             onValorChange = viewModel::onLoginNombreChange,
-                            etiqueta = "Nombre Completo del Trabajador",
+                            etiqueta = if (estado.esModoRecuperacion) {
+                                "Nombre Registrado en su Cuenta"
+                            } else {
+                                "Nombre Completo del Trabajador"
+                            },
                             icono = Icons.Default.Badge,
                             error = estado.errores.nombre
                         )
@@ -234,7 +268,7 @@ fun LoginRegistroScreen(
                 CampoValidado(
                     valor = estado.correo,
                     onValorChange = viewModel::onLoginCorreoChange,
-                    etiqueta = "Usuario / Correo (@teqmed.cl)",
+                    etiqueta = "Correo Corporativo (@teqmed.cl)",
                     icono = Icons.Default.Email,
                     error = estado.errores.correo,
                     tipoTeclado = KeyboardType.Email
@@ -245,14 +279,18 @@ fun LoginRegistroScreen(
                 CampoValidado(
                     valor = estado.clave,
                     onValorChange = viewModel::onLoginClaveChange,
-                    etiqueta = "Contraseña (mín. 6 caracteres)",
+                    etiqueta = if (estado.esModoRecuperacion) {
+                        "Nueva Contraseña (mín. 6 caracteres)"
+                    } else {
+                        "Contraseña (mín. 6 caracteres)"
+                    },
                     icono = Icons.Default.Lock,
                     error = estado.errores.clave,
                     esPassword = true,
                     tipoTeclado = KeyboardType.Password
                 )
 
-                AnimatedVisibility(visible = estado.esModoRegistro) {
+                AnimatedVisibility(visible = estado.esModoRegistro || estado.esModoRecuperacion) {
                     Column(modifier = Modifier.padding(top = 8.dp)) {
                         CampoValidado(
                             valor = estado.confirmarClave,
@@ -263,9 +301,13 @@ fun LoginRegistroScreen(
                             esPassword = true,
                             tipoTeclado = KeyboardType.Password
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                }
+
+                AnimatedVisibility(visible = estado.esModoRegistro) {
+                    Column(modifier = Modifier.padding(top = 10.dp)) {
                         Text(
-                            text = "Seleccione el Perfil del Usuario:",
+                            text = "Seleccione el Rol del Usuario:",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -290,11 +332,49 @@ fun LoginRegistroScreen(
                     }
                 }
 
+                if (estado.modo == ModoAutenticacion.LOGIN) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        TextButton(
+                            onClick = { viewModel.onModoAutenticacionChange(ModoAutenticacion.RECUPERAR_CLAVE) }
+                        ) {
+                            Text("¿Olvidaste tu contraseña?", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                } else if (estado.esModoRecuperacion) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        TextButton(
+                            onClick = { viewModel.onModoAutenticacionChange(ModoAutenticacion.LOGIN) }
+                        ) {
+                            Text("Volver al inicio de sesión", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = estado.mensajeExito != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .background(Color(0xFFE8F8F5), RoundedCornerShape(8.dp))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = TeqSuccessGreen)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = estado.mensajeExito ?: "",
+                            color = TeqSuccessGreen,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
                 AnimatedVisibility(visible = estado.errores.general != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp)
+                            .padding(vertical = 6.dp)
                             .background(Color(0xFFFDEDEC), RoundedCornerShape(8.dp))
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -313,7 +393,7 @@ fun LoginRegistroScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Button(
                     onClick = {
@@ -321,6 +401,7 @@ fun LoginRegistroScreen(
                             val rutaDestino = when (usuarioAutenticado.rol) {
                                 RolUsuario.TECNICO -> "mapa_conductor"
                                 RolUsuario.JEFE_SERVICIO -> "jefe_servicio"
+                                RolUsuario.FINANZAS -> "finanzas"
                                 RolUsuario.ADMIN -> "panel_admin"
                             }
                             navController.navigate(rutaDestino) {
@@ -345,7 +426,11 @@ fun LoginRegistroScreen(
                         Text("VALIDANDO...", fontWeight = FontWeight.Bold)
                     } else {
                         Text(
-                            text = if (estado.esModoRegistro) "REGISTRAR E INGRESAR" else "INGRESAR A TEQRUTA",
+                            text = when (estado.modo) {
+                                ModoAutenticacion.LOGIN -> "INGRESAR A TEQRUTA"
+                                ModoAutenticacion.REGISTRO -> "REGISTRAR E INGRESAR"
+                                ModoAutenticacion.RECUPERAR_CLAVE -> "RESTABLECER CONTRASEÑA"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -356,6 +441,7 @@ fun LoginRegistroScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        // Acceso rápido para probar los 4 roles exigidos por el Caso TeqRuta
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -365,13 +451,13 @@ fun LoginRegistroScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Cuentas Pre-cargadas (Toque para autocompletar):",
+                    text = "Cuentas de Prueba Rápida (4 Perfiles TEQMED):",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = TeqNavyDark
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
@@ -382,6 +468,10 @@ fun LoginRegistroScreen(
                     AssistChip(
                         onClick = { viewModel.rellenarCredencialesDemo(RolUsuario.JEFE_SERVICIO) },
                         label = { Text("Jefe Serv.") }
+                    )
+                    AssistChip(
+                        onClick = { viewModel.rellenarCredencialesDemo(RolUsuario.FINANZAS) },
+                        label = { Text("Finanzas") }
                     )
                     AssistChip(
                         onClick = { viewModel.rellenarCredencialesDemo(RolUsuario.ADMIN) },

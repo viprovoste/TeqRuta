@@ -1,5 +1,6 @@
 package com.teqmed.teqruta.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,9 +14,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -33,6 +37,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,6 +65,8 @@ fun ModalConfiguracionTuerca(
     onDismiss: () -> Unit
 ) {
     val conexionState by viewModel.conexionState.collectAsState()
+    val perfilState by viewModel.perfilState.collectAsState()
+    var mostrarEdicionPerfil by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -71,7 +80,7 @@ fun ModalConfiguracionTuerca(
         },
         title = {
             Text(
-                text = "Sesión y Servidor API REST",
+                text = "Sesión, Perfil y Servidor API",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -83,37 +92,92 @@ fun ModalConfiguracionTuerca(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // 1. Datos del usuario activo y edición de perfil
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = usuario?.nombre ?: "Usuario Activo",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                            Text(
-                                text = "${usuario?.correo ?: ""}\nRol: ${usuario?.rol?.etiqueta ?: ""}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = usuario?.nombre ?: "Usuario Activo",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "${usuario?.correo ?: ""}\nRol: ${usuario?.rol?.etiqueta ?: ""}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    if (!mostrarEdicionPerfil) viewModel.prepararEdicionPerfil()
+                                    mostrarEdicionPerfil = !mostrarEdicionPerfil
+                                }
+                            ) {
+                                Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (mostrarEdicionPerfil) "Ocultar" else "Editar")
+                            }
+                        }
+
+                        AnimatedVisibility(visible = mostrarEdicionPerfil) {
+                            Column(
+                                modifier = Modifier.padding(top = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HorizontalDivider()
+                                CampoValidado(
+                                    valor = perfilState.nombre,
+                                    onValorChange = viewModel::onPerfilNombreChange,
+                                    etiqueta = "Nombre Completo",
+                                    icono = Icons.Default.Badge,
+                                    error = perfilState.errorNombre
+                                )
+                                CampoValidado(
+                                    valor = perfilState.claveActual,
+                                    onValorChange = viewModel::onPerfilClaveActualChange,
+                                    etiqueta = "Contraseña Actual (solo si cambia clave)",
+                                    icono = Icons.Default.Lock,
+                                    esPassword = true,
+                                    mostrarCheckValido = false,
+                                    error = perfilState.errorClaveActual
+                                )
+                                CampoValidado(
+                                    valor = perfilState.nuevaClave,
+                                    onValorChange = viewModel::onPerfilNuevaClaveChange,
+                                    etiqueta = "Nueva Contraseña (opcional)",
+                                    icono = Icons.Default.Lock,
+                                    esPassword = true,
+                                    error = perfilState.errorNuevaClave
+                                )
+                                Button(
+                                    onClick = {
+                                        viewModel.guardarCambiosPerfil {
+                                            mostrarEdicionPerfil = false
+                                        }
+                                    },
+                                    enabled = !perfilState.guardando,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (perfilState.guardando) "Guardando..." else "Guardar Cambios de Perfil")
+                                }
+                            }
                         }
                     }
                 }
 
                 HorizontalDivider()
 
+                // 2. Conexión API REST (Spring Boot / túnel ngrok)
                 Text(
                     text = "Conexión API REST (Emulador o Ngrok):",
                     fontWeight = FontWeight.SemiBold,
@@ -147,6 +211,7 @@ fun ModalConfiguracionTuerca(
                     }
                 }
 
+                // Sincronización bidireccional
                 OutlinedButton(
                     onClick = onSincronizarClick,
                     enabled = !sincronizando,
@@ -173,7 +238,7 @@ fun ModalConfiguracionTuerca(
                 HorizontalDivider()
 
                 Text(
-                    text = "Combustible: $${tarifas.precioCombustibleLitro}/L • Particular: $${tarifas.reembolsoParticularKm}/km",
+                    text = "Tarifa Combustible: $${tarifas.precioCombustibleLitro}/L • Particular: $${tarifas.reembolsoParticularKm}/km",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.DarkGray
                 )

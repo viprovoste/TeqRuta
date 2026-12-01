@@ -1,6 +1,7 @@
 package com.teqmed.teqruta.repository
 
 import com.teqmed.teqruta.data.AlmacenamientoLocal
+import com.teqmed.teqruta.data.remote.ActualizarPerfilRequestDto
 import com.teqmed.teqruta.data.remote.AuditarTrasladoRequestDto
 import com.teqmed.teqruta.data.remote.AuthResponseDto
 import com.teqmed.teqruta.data.remote.DestinoRequestDto
@@ -10,6 +11,7 @@ import com.teqmed.teqruta.data.remote.IndicadoresApiService
 import com.teqmed.teqruta.data.remote.IniciarViajeRequestDto
 import com.teqmed.teqruta.data.remote.LoginRequestDto
 import com.teqmed.teqruta.data.remote.ProveedorRetrofit
+import com.teqmed.teqruta.data.remote.RecuperarClaveRequestDto
 import com.teqmed.teqruta.data.remote.RegistroRequestDto
 import com.teqmed.teqruta.data.remote.TarifaRequestDto
 import com.teqmed.teqruta.data.remote.TeqRutaApiService
@@ -81,6 +83,28 @@ open class TeqRutaRepository(
             val resp = api().registrar(RegistroRequestDto(nombre, correo, clave, rol))
             proveedorRetrofit.tokenSesion = resp.token
             resp
+        }
+    }
+
+    open suspend fun recuperarClaveRemota(
+        correo: String,
+        nombreVerificacion: String,
+        nuevaClave: String
+    ): Result<String> {
+        return runCatching {
+            val resp = api().recuperarClave(RecuperarClaveRequestDto(correo, nombreVerificacion, nuevaClave))
+            resp["mensaje"] ?: "Contraseña actualizada correctamente."
+        }
+    }
+
+    open suspend fun actualizarPerfilRemoto(
+        nombre: String,
+        claveActual: String,
+        nuevaClave: String
+    ): Result<Usuario> {
+        return runCatching {
+            val dto = api().actualizarPerfil(ActualizarPerfilRequestDto(nombre, claveActual, nuevaClave))
+            dto.aDominio()
         }
     }
 

@@ -20,6 +20,7 @@ import com.teqmed.teqruta.model.RolUsuario
 import com.teqmed.teqruta.ui.screen.AdminPanelScreen
 import com.teqmed.teqruta.ui.screen.FichaDetalleTrasladoScreen
 import com.teqmed.teqruta.ui.screen.FormularioViajeScreen
+import com.teqmed.teqruta.ui.screen.GerenciaFinanzasScreen
 import com.teqmed.teqruta.ui.screen.JefeServicioScreen
 import com.teqmed.teqruta.ui.screen.LoginRegistroScreen
 import com.teqmed.teqruta.ui.screen.MapaConductorScreen
@@ -42,6 +43,7 @@ fun AppNavigation(
             CircularProgressIndicator()
         }
     } else {
+        // Fijar startDestination solo al montar el grafo para evitar recomposiciones anomalas de NavHost
         val destinoInicial = remember {
             rutaPorRol(usuarioActual?.rol)
         }
@@ -118,6 +120,21 @@ fun AppNavigation(
                 }
             }
 
+            composable(route = "finanzas") {
+                GuardiaRol(
+                    rolRequerido = RolUsuario.FINANZAS,
+                    rolActual = usuarioActual?.rol,
+                    onRedirigir = { destino ->
+                        navController.navigate(destino) { popUpTo(0) { inclusive = true } }
+                    }
+                ) {
+                    GerenciaFinanzasScreen(
+                        navController = navController,
+                        viewModel = teqRutaViewModel
+                    )
+                }
+            }
+
             composable(
                 route = "ficha_detalle/{trasladoId}",
                 arguments = listOf(navArgument("trasladoId") { type = NavType.StringType })
@@ -143,6 +160,7 @@ private fun rutaPorRol(rol: RolUsuario?): String {
     return when (rol) {
         RolUsuario.TECNICO -> "mapa_conductor"
         RolUsuario.JEFE_SERVICIO -> "jefe_servicio"
+        RolUsuario.FINANZAS -> "finanzas"
         RolUsuario.ADMIN -> "panel_admin"
         null -> "login"
     }

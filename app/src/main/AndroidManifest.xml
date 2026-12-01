@@ -2,10 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Recursos Nativos requeridos por el Caso TeqRuta y la Rúbrica (IE 2.4.1) -->
-    <!-- 1. Cámara Nativa para fotografía de evidencia (Odómetro / Peaje) -->
+    <!-- Conexion HTTP/HTTPS con API REST Spring Boot (emulador, red local o tunel ngrok) y API publica -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Recursos nativos: Camara y Geolocalizacion GPS -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- 2. Geolocalización GPS para validar ubicación del técnico en terreno -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
@@ -13,6 +15,7 @@
 
     <application
         android:allowBackup="true"
+        android:usesCleartextTraffic="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -21,7 +24,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.TeqRuta">
 
-        <!-- FileProvider seguro para captura de fotografías con Cámara Nativa -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -1,17 +1,13 @@
 package com.teqmed.teqruta.model
 
-/**
- * Modelos de Estado de Interfaz (UiState) y Errores por Campo para todos los formularios.
- * Basado en el patrón desacoplado de FormulariosKotlinDuoc (IE 2.1.2 e IE 2.2.1).
- */
-
 // ============================================================================
-// 1. FORMULARIO DE LOGIN Y REGISTRO DE USUARIOS (P01: R.01 a R.05)
+// 1. FORMULARIO DE LOGIN Y REGISTRO DE USUARIOS
 // ============================================================================
 data class LoginErrores(
     val nombre: String? = null,
     val correo: String? = null,
     val clave: String? = null,
+    val confirmarClave: String? = null,
     val general: String? = null
 )
 
@@ -20,12 +16,25 @@ data class LoginUiState(
     val nombre: String = "",
     val correo: String = "",
     val clave: String = "",
+    val confirmarClave: String = "",
     val rolSeleccionado: RolUsuario = RolUsuario.TECNICO,
+    val procesando: Boolean = false,
     val errores: LoginErrores = LoginErrores()
 )
 
 // ============================================================================
-// 2. FORMULARIO DE INICIO Y FINALIZACIÓN DE VIAJE (P03: R.11 a R.15, R.20)
+// 2. CONFIGURACIÓN DE CONEXIÓN A SERVIDOR / TÚNEL NGROK
+// ============================================================================
+data class ConexionServidorUiState(
+    val urlServidor: String = "http://10.0.2.2:8080/",
+    val conectadoOnline: Boolean = false,
+    val probandoConexion: Boolean = false,
+    val estadoMensaje: String = "Modo local activo (listo para conectar a Spring Boot / ngrok)",
+    val errorUrl: String? = null
+)
+
+// ============================================================================
+// 3. FORMULARIO DE INICIO Y FINALIZACIÓN DE VIAJE
 // ============================================================================
 data class ViajeErrores(
     val destinoId: String? = null,
@@ -34,7 +43,8 @@ data class ViajeErrores(
     val odometroFinal: String? = null,
     val peajesClp: String? = null,
     val justificacion: String? = null,
-    val fotoRespaldo: String? = null
+    val fotoRespaldo: String? = null,
+    val general: String? = null
 )
 
 data class ViajeUiState(
@@ -46,11 +56,12 @@ data class ViajeUiState(
     val justificacion: String = "",
     val fotoUri: String = "",
     val gpsActual: String = "Lat: -36.8269, Lon: -73.0497 (Sede Concepción)",
+    val guardando: Boolean = false,
     val errores: ViajeErrores = ViajeErrores()
 )
 
 // ============================================================================
-// 3. FORMULARIOS DEL PANEL DE ADMINISTRADOR (P02: R.06 a R.10)
+// 4. FORMULARIOS DEL PANEL DE ADMINISTRADOR
 // ============================================================================
 data class VehiculoErrores(
     val patente: String? = null,
@@ -60,6 +71,7 @@ data class VehiculoErrores(
 )
 
 data class VehiculoFormUiState(
+    val editandoId: String? = null,
     val patente: String = "",
     val marcaModelo: String = "",
     val tipo: String = "Empresa",
@@ -77,6 +89,7 @@ data class DestinoErrores(
 )
 
 data class DestinoFormUiState(
+    val editandoId: String? = null,
     val nombre: String = "",
     val ciudad: String = "Concepción",
     val direccion: String = "",
@@ -93,5 +106,8 @@ data class TarifaErrores(
 data class TarifaFormUiState(
     val precioCombustibleLitro: String = "1320",
     val reembolsoParticularKm: String = "150",
+    val consultandoApiExterna: Boolean = false,
+    val referenciaExterna: ReferenciaCombustibleExterna? = null,
+    val errorApiExterna: String? = null,
     val errores: TarifaErrores = TarifaErrores()
 )

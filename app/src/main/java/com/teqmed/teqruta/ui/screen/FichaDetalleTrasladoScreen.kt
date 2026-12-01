@@ -45,18 +45,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.teqmed.teqruta.model.EstadoAuditoria
+import com.teqmed.teqruta.ui.theme.TeqErrorRed
+import com.teqmed.teqruta.ui.theme.TeqInfoBlue
 import com.teqmed.teqruta.ui.theme.TeqNavyDark
 import com.teqmed.teqruta.ui.theme.TeqSuccessGreen
 import com.teqmed.teqruta.ui.theme.TeqWarningOrange
 import com.teqmed.teqruta.viewmodel.TeqRutaViewModel
 
-/**
- * Pantalla 6: Ficha Resumen de Traslado (Proceso P04: R.23, R.24).
- * Diseño limpio y simplificado tipo recibo:
- * 1. Destino, vehículo y estado.
- * 2. Foto capturada y coordenadas GPS.
- * 3. Cálculo paso a paso en tabla simple de 4 líneas (Kilómetros, Combustible, Peajes y Total).
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FichaDetalleTrasladoScreen(
@@ -72,7 +68,7 @@ fun FichaDetalleTrasladoScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Detalle del Viaje",
+                        text = "Ficha Auditable (${trasladoId})",
                         color = Color.White,
                         fontWeight = FontWeight.Bold
                     )
@@ -97,9 +93,23 @@ fun FichaDetalleTrasladoScreen(
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("No se encontró el traslado.")
+                Text("No se encontró la información del traslado.")
             }
         } else {
+            val enRuta = tr.estadoAuditoria == EstadoAuditoria.EN_RUTA
+            val colorEstado = when (tr.estadoAuditoria) {
+                EstadoAuditoria.EN_RUTA -> TeqInfoBlue
+                EstadoAuditoria.CON_DESVIACION -> TeqWarningOrange
+                EstadoAuditoria.RECHAZADO -> TeqErrorRed
+                EstadoAuditoria.VALIDADO, EstadoAuditoria.APROBADO -> TeqSuccessGreen
+            }
+            val fondoEstado = when (tr.estadoAuditoria) {
+                EstadoAuditoria.EN_RUTA -> Color(0xFFD6EAF8)
+                EstadoAuditoria.CON_DESVIACION -> Color(0xFFFFF3E0)
+                EstadoAuditoria.RECHAZADO -> Color(0xFFFDEDEC)
+                EstadoAuditoria.VALIDADO, EstadoAuditoria.APROBADO -> Color(0xFFE8F8F5)
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -108,7 +118,6 @@ fun FichaDetalleTrasladoScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Cabecera Simple del Viaje
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -124,35 +133,48 @@ fun FichaDetalleTrasladoScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = tr.destinoNombre,
+                                text = "${tr.destinoNombre} (${tr.destinoCiudad})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = TeqNavyDark,
                                 modifier = Modifier.weight(1f)
                             )
                             Surface(
-                                color = if (tr.tieneDesviacion) Color(0xFFFFF3E0) else Color(0xFFE8F8F5),
+                                color = fondoEstado,
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
                                     text = tr.estadoAuditoria.etiqueta,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (tr.tieneDesviacion) TeqWarningOrange else TeqSuccessGreen,
+                                    color = colorEstado,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
 
                         Text(
-                            text = "${tr.vehiculoPatente} (${tr.vehiculoMarca}) • ${tr.fechaHoraInicio}",
+                            text = "Técnico: ${tr.tecnicoNombre} (${tr.tecnicoCorreo})",
                             style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Vehículo: ${tr.vehiculoPatente} • ${tr.vehiculoMarca} (${tr.vehiculoTipo} - ${tr.rendimientoAplicado} km/L)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.DarkGray
+                        )
+                        Text(
+                            text = if (enRuta) {
+                                "Salida: ${tr.fechaHoraInicio} • Llegada: En curso"
+                            } else {
+                                "Salida: ${tr.fechaHoraInicio} • Llegada: ${tr.fechaHoraFin}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
                             color = Color.DarkGray
                         )
                     }
                 }
 
-                // 2. Foto Capturada y Coordenadas GPS
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -165,7 +187,7 @@ fun FichaDetalleTrasladoScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(160.dp)
+                                .height(170.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color(0xFFECF0F1)),
                             contentAlignment = Alignment.Center
@@ -187,7 +209,11 @@ fun FichaDetalleTrasladoScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Foto de Respaldo Registrada",
+                                        text = if (tr.fotoUri.isBlank()) {
+                                            "Fotografía pendiente de captura al cierre"
+                                        } else {
+                                            "Evidencia Registrada (${tr.fotoUri})"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -203,16 +229,24 @@ fun FichaDetalleTrasladoScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = tr.gpsFin.ifBlank { tr.gpsInicio },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.DarkGray
-                            )
+                            Column {
+                                Text(
+                                    text = "GPS Inicio: ${tr.gpsInicio}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.DarkGray
+                                )
+                                if (tr.gpsFin.isNotBlank()) {
+                                    Text(
+                                        text = "GPS Cierre: ${tr.gpsFin}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.DarkGray
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                // 3. CÁLCULO PASO A PASO SIMPLE (ESTILO RECIBO LIMPIO)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -223,7 +257,7 @@ fun FichaDetalleTrasladoScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Resumen del Cálculo",
+                            text = "Desglose Auditable del Cálculo",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = TeqNavyDark
@@ -231,52 +265,81 @@ fun FichaDetalleTrasladoScreen(
 
                         HorizontalDivider()
 
-                        FilaReciboSimple(
-                            concepto = "1. Distancia (${tr.odometroInicial} → ${tr.odometroFinal} km)",
-                            valor = "${tr.kmDeclarados} km"
-                        )
-
-                        FilaReciboSimple(
-                            concepto = "2. Distancia Oficial (${if (tr.porcentajeDesviacion >= 0) "+" else ""}${tr.porcentajeDesviacion}%)",
-                            valor = "${tr.distanciaOficialKm} km"
-                        )
-
-                        FilaReciboSimple(
-                            concepto = "3. Combustible ($${tr.tarifaCombustibleAplicada}/L)",
-                            valor = "$${tr.costoCombustibleClp}"
-                        )
-
-                        if (tr.costoDesgasteParticularClp > 0) {
+                        if (enRuta) {
                             FilaReciboSimple(
-                                concepto = "   Reembolso Vehículo Particular",
-                                valor = "$${tr.costoDesgasteParticularClp}"
+                                concepto = "Odómetro Inicial Declarado",
+                                valor = "${tr.odometroInicial} km"
                             )
-                        }
-
-                        FilaReciboSimple(
-                            concepto = "4. Peajes Pagados",
-                            valor = "$${tr.peajesClp}"
-                        )
-
-                        HorizontalDivider()
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "COSTO TOTAL",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = TeqNavyDark
+                            FilaReciboSimple(
+                                concepto = "Distancia Oficial del Tramo",
+                                valor = "${tr.distanciaOficialKm} km"
                             )
                             Text(
-                                text = "$${tr.costoTotalClp} CLP",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TeqSuccessGreen
+                                text = "El desglose final de kilómetros, combustible y peajes se calculará al cerrar la visita.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TeqInfoBlue
                             )
+                        } else {
+                            FilaReciboSimple(
+                                concepto = "1. Recorrido (${tr.odometroInicial} → ${tr.odometroFinal} km)",
+                                valor = "${tr.kmDeclarados} km"
+                            )
+                            FilaReciboSimple(
+                                concepto = "2. Distancia Oficial (${if (tr.porcentajeDesviacion >= 0) "+" else ""}${tr.porcentajeDesviacion}%)",
+                                valor = "${tr.distanciaOficialKm} km"
+                            )
+                            FilaReciboSimple(
+                                concepto = "3. Combustible ($${tr.tarifaCombustibleAplicada}/L)",
+                                valor = "$${tr.costoCombustibleClp} CLP"
+                            )
+                            if (tr.costoDesgasteParticularClp > 0) {
+                                FilaReciboSimple(
+                                    concepto = "   Reembolso Particular ($${tr.reembolsoKmAplicado}/km)",
+                                    valor = "$${tr.costoDesgasteParticularClp} CLP"
+                                )
+                            }
+                            FilaReciboSimple(
+                                concepto = "4. Peajes Pagados",
+                                valor = "$${tr.peajesClp} CLP"
+                            )
+
+                            HorizontalDivider()
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "COSTO TOTAL",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TeqNavyDark
+                                )
+                                Text(
+                                    text = "$${tr.costoTotalClp} CLP",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (tr.estadoAuditoria == EstadoAuditoria.RECHAZADO) TeqErrorRed else TeqSuccessGreen
+                                )
+                            }
+
+                            HorizontalDivider()
+
+                            Text(
+                                text = "Justificación Técnico: ${tr.justificacionTecnico.ifBlank { "Sin observación" }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.DarkGray
+                            )
+                            if (tr.comentarioAuditoria.isNotBlank()) {
+                                val autor = if (tr.auditadoPor.isNotBlank()) " (${tr.auditadoPor})" else ""
+                                Text(
+                                    text = "Dictamen Auditoría$autor: ${tr.comentarioAuditoria}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colorEstado
+                                )
+                            }
                         }
                     }
                 }
@@ -307,7 +370,8 @@ private fun FilaReciboSimple(
         Text(
             text = concepto,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.DarkGray
+            color = Color.DarkGray,
+            modifier = Modifier.weight(1f)
         )
         Text(
             text = valor,

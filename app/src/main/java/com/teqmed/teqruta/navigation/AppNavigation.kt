@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -23,10 +25,6 @@ import com.teqmed.teqruta.ui.screen.LoginRegistroScreen
 import com.teqmed.teqruta.ui.screen.MapaConductorScreen
 import com.teqmed.teqruta.viewmodel.TeqRutaViewModel
 
-/**
- * Grafo de Navegación Centralizado en Jetpack Compose (Patrón de FormulariosKotlinDuoc).
- * Garantiza una navegación fluida, estructurada y consistente por rol (IE 2.1.1, R.02).
- */
 @Composable
 fun AppNavigation(
     modifier: Modifier = Modifier,
@@ -44,11 +42,8 @@ fun AppNavigation(
             CircularProgressIndicator()
         }
     } else {
-        val destinoInicial = when (usuarioActual?.rol) {
-            RolUsuario.TECNICO -> "mapa_conductor"
-            RolUsuario.JEFE_SERVICIO -> "jefe_servicio"
-            RolUsuario.ADMIN -> "panel_admin"
-            null -> "login"
+        val destinoInicial = remember {
+            rutaPorRol(usuarioActual?.rol)
         }
 
         NavHost(
@@ -64,44 +59,107 @@ fun AppNavigation(
             }
 
             composable(route = "mapa_conductor") {
-                MapaConductorScreen(
-                    navController = navController,
-                    viewModel = teqRutaViewModel
-                )
+                GuardiaRol(
+                    rolRequerido = RolUsuario.TECNICO,
+                    rolActual = usuarioActual?.rol,
+                    onRedirigir = { destino ->
+                        navController.navigate(destino) { popUpTo(0) { inclusive = true } }
+                    }
+                ) {
+                    MapaConductorScreen(
+                        navController = navController,
+                        viewModel = teqRutaViewModel
+                    )
+                }
             }
 
             composable(route = "formulario_viaje") {
-                FormularioViajeScreen(
-                    navController = navController,
-                    viewModel = teqRutaViewModel
-                )
+                GuardiaRol(
+                    rolRequerido = RolUsuario.TECNICO,
+                    rolActual = usuarioActual?.rol,
+                    onRedirigir = { destino ->
+                        navController.navigate(destino) { popUpTo(0) { inclusive = true } }
+                    }
+                ) {
+                    FormularioViajeScreen(
+                        navController = navController,
+                        viewModel = teqRutaViewModel
+                    )
+                }
             }
 
             composable(route = "panel_admin") {
-                AdminPanelScreen(
-                    navController = navController,
-                    viewModel = teqRutaViewModel
-                )
+                GuardiaRol(
+                    rolRequerido = RolUsuario.ADMIN,
+                    rolActual = usuarioActual?.rol,
+                    onRedirigir = { destino ->
+                        navController.navigate(destino) { popUpTo(0) { inclusive = true } }
+                    }
+                ) {
+                    AdminPanelScreen(
+                        navController = navController,
+                        viewModel = teqRutaViewModel
+                    )
+                }
             }
 
             composable(route = "jefe_servicio") {
-                JefeServicioScreen(
-                    navController = navController,
-                    viewModel = teqRutaViewModel
-                )
+                GuardiaRol(
+                    rolRequerido = RolUsuario.JEFE_SERVICIO,
+                    rolActual = usuarioActual?.rol,
+                    onRedirigir = { destino ->
+                        navController.navigate(destino) { popUpTo(0) { inclusive = true } }
+                    }
+                ) {
+                    JefeServicioScreen(
+                        navController = navController,
+                        viewModel = teqRutaViewModel
+                    )
+                }
             }
 
             composable(
                 route = "ficha_detalle/{trasladoId}",
                 arguments = listOf(navArgument("trasladoId") { type = NavType.StringType })
             ) { backStackEntry ->
-                val trasladoId = backStackEntry.arguments?.getString("trasladoId") ?: ""
-                FichaDetalleTrasladoScreen(
-                    trasladoId = trasladoId,
-                    navController = navController,
-                    viewModel = teqRutaViewModel
-                )
+                if (usuarioActual == null) {
+                    LaunchedEffect(Unit) {
+                        navController.navigate("login") { popUpTo(0) { inclusive = true } }
+                    }
+                } else {
+                    val trasladoId = backStackEntry.arguments?.getString("trasladoId") ?: ""
+                    FichaDetalleTrasladoScreen(
+                        trasladoId = trasladoId,
+                        navController = navController,
+                        viewModel = teqRutaViewModel
+                    )
+                }
             }
         }
+    }
+}
+
+private fun rutaPorRol(rol: RolUsuario?): String {
+    return when (rol) {
+        RolUsuario.TECNICO -> "mapa_conductor"
+        RolUsuario.JEFE_SERVICIO -> "jefe_servicio"
+        RolUsuario.ADMIN -> "panel_admin"
+        null -> "login"
+    }
+}
+
+@Composable
+private fun GuardiaRol(
+    rolRequerido: RolUsuario,
+    rolActual: RolUsuario?,
+    onRedirigir: (String) -> Unit,
+    contenido: @Composable () -> Unit
+) {
+    if (rolActual != rolRequerido) {
+        LaunchedEffect(rolActual) {
+            onRedirigir(rutaPorRol(rolActual))
+        }
+    } else {
+        contenido()
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Settings
@@ -62,18 +63,12 @@ import com.teqmed.teqruta.model.EstadoAuditoria
 import com.teqmed.teqruta.ui.components.CampoValidado
 import com.teqmed.teqruta.ui.components.ModalConfiguracionTuerca
 import com.teqmed.teqruta.ui.theme.TeqErrorRed
+import com.teqmed.teqruta.ui.theme.TeqInfoBlue
 import com.teqmed.teqruta.ui.theme.TeqNavyDark
 import com.teqmed.teqruta.ui.theme.TeqSuccessGreen
 import com.teqmed.teqruta.ui.theme.TeqWarningOrange
 import com.teqmed.teqruta.viewmodel.TeqRutaViewModel
 
-/**
- * Pantalla 5: Panel del Jefe de Servicio y Finanzas (Proceso P04: R.20, R.21, R.22).
- * - Permite inspeccionar la justificación, foto y GPS de cada traslado.
- * - Permite registrar su aprobación o rechazo con comentario de auditoría validado.
- * - Incluye un botón en cada traslado para abrir su Ficha Completa con miniatura de foto,
- *   coordenadas GPS y el cálculo paso a paso.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JefeServicioScreen(
@@ -83,21 +78,31 @@ fun JefeServicioScreen(
     val usuario by viewModel.usuarioActual.collectAsState()
     val traslados by viewModel.traslados.collectAsState()
     val destinos by viewModel.destinos.collectAsState()
+    val vehiculos by viewModel.vehiculos.collectAsState()
     val tarifas by viewModel.tarifas.collectAsState()
     val filtroCliente by viewModel.filtroCliente.collectAsState()
+    val filtroVehiculo by viewModel.filtroVehiculo.collectAsState()
     val comentarios by viewModel.comentariosAuditoria.collectAsState()
     val erroresAuditoria by viewModel.erroresAuditoria.collectAsState()
     val mensajeAnimado by viewModel.mensajeExitoAnimado.collectAsState()
+    val esMensajeError by viewModel.esMensajeError.collectAsState()
     val sincronizando by viewModel.sincronizandoOffline.collectAsState()
 
     var mostrarModalTuerca by remember { mutableStateOf(false) }
 
-    val trasladosFiltrados = traslados.filter {
-        filtroCliente == "Todos" || it.destinoNombre == filtroCliente
+    val trasladosFiltrados = remember(traslados, filtroCliente, filtroVehiculo) {
+        traslados.filter { tr ->
+            (filtroCliente == "Todos" || tr.destinoNombre == filtroCliente) &&
+                (filtroVehiculo == "Todos" || tr.vehiculoPatente.equals(filtroVehiculo, ignoreCase = true))
+        }
     }
-    val costoTotalFiltrado = trasladosFiltrados.sumOf { it.costoTotalClp }
-    val totalDesviaciones = trasladosFiltrados.count { it.tieneDesviacion }
-    val pendientesSync = traslados.count { !it.sincronizado && it.estadoAuditoria != EstadoAuditoria.EN_RUTA }
+
+    val cerradosVigentes = trasladosFiltrados.filter {
+        it.estadoAuditoria != EstadoAuditoria.EN_RUTA && it.estadoAuditoria != EstadoAuditoria.RECHAZADO
+    }
+    val costoVigenteClp = cerradosVigentes.sumOf { it.costoTotalClp }
+    val pendientesRevision = trasladosFiltrados.count { it.estadoAuditoria == EstadoAuditoria.CON_DESVIACION }
+    val pendientesSync = traslados.count { !it.sincronizado }
 
     Scaffold(
         topBar = {
@@ -110,7 +115,7 @@ fun JefeServicioScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Jefe de Servicio Técnico y Finanzas",
+                            text = "Jefe de Servicio Técnico: ${usuario?.nombre ?: ""}",
                             color = Color.White.copy(alpha = 0.85f),
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -135,7 +140,6 @@ fun JefeServicioScreen(
                 .padding(innerPadding)
                 .padding(14.dp)
         ) {
-            // Tarjetas superiores de Costo Real por Contrato y Desviaciones (R.22)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -146,19 +150,19 @@ fun JefeServicioScreen(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "GASTO MOVILIZACIÓN",
+                            text = "COSTO VÁLIDO / APROBADO",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = TeqNavyDark
                         )
                         Text(
-                            text = "$$costoTotalFiltrado CLP",
+                            text = "$$costoVigenteClp CLP",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = TeqNavyDark
                         )
                         Text(
-                            text = "${trasladosFiltrados.size} traslados auditados",
+                            text = "${cerradosVigentes.size} traslados válidos",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -167,24 +171,24 @@ fun JefeServicioScreen(
                 Card(
                     modifier = Modifier.weight(1f),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (totalDesviaciones > 0) Color(0xFFFFF3E0) else Color(0xFFE8F8F5)
+                        containerColor = if (pendientesRevision > 0) Color(0xFFFFF3E0) else Color(0xFFE8F8F5)
                     )
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "DESVIACIONES (>15%)",
+                            text = "POR AUDITAR (>15%)",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (totalDesviaciones > 0) TeqWarningOrange else TeqSuccessGreen
+                            color = if (pendientesRevision > 0) TeqWarningOrange else TeqSuccessGreen
                         )
                         Text(
-                            text = "$totalDesviaciones casos",
+                            text = "$pendientesRevision pendientes",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = if (totalDesviaciones > 0) TeqWarningOrange else TeqSuccessGreen
+                            color = if (pendientesRevision > 0) TeqWarningOrange else TeqSuccessGreen
                         )
                         Text(
-                            text = "Tolerancia máx. +15%",
+                            text = "Tolerancia oficial +15%",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -193,9 +197,8 @@ fun JefeServicioScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Filtro por Cliente / Clínica para evaluar rentabilidad de cada contrato (R.22)
             Text(
-                text = "Filtrar Costo por Cliente (Contrato):",
+                text = "Filtrar por Cliente y Vehículo:",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = TeqNavyDark
@@ -208,10 +211,10 @@ fun JefeServicioScreen(
                     FilterChip(
                         selected = filtroCliente == "Todos",
                         onClick = { viewModel.onFiltroClienteChange("Todos") },
-                        label = { Text("Todos los Clientes") }
+                        label = { Text("Todos Clientes") }
                     )
                 }
-                items(destinos) { d ->
+                items(destinos, key = { it.id }) { d ->
                     FilterChip(
                         selected = filtroCliente == d.nombre,
                         onClick = { viewModel.onFiltroClienteChange(d.nombre) },
@@ -219,11 +222,29 @@ fun JefeServicioScreen(
                     )
                 }
             }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item {
+                    FilterChip(
+                        selected = filtroVehiculo == "Todos",
+                        onClick = { viewModel.onFiltroVehiculoChange("Todos") },
+                        label = { Text("Toda la Flota") }
+                    )
+                }
+                items(vehiculos, key = { it.id }) { v ->
+                    FilterChip(
+                        selected = filtroVehiculo == v.patente,
+                        onClick = { viewModel.onFiltroVehiculoChange(v.patente) },
+                        label = { Text(v.patente) }
+                    )
+                }
+            }
 
-            // Mensaje animado de confirmación al aprobar o rechazar un traslado (IE 2.2.2)
             AnimatedVisibility(visible = mensajeAnimado != null) {
                 Surface(
-                    color = Color(0xFFE8F8F5),
+                    color = if (esMensajeError) Color(0xFFFDEDEC) else Color(0xFFE8F8F5),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -234,14 +255,14 @@ fun JefeServicioScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CheckCircle,
+                            imageVector = if (esMensajeError) Icons.Default.Error else Icons.Default.CheckCircle,
                             contentDescription = null,
-                            tint = TeqSuccessGreen
+                            tint = if (esMensajeError) TeqErrorRed else TeqSuccessGreen
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = mensajeAnimado ?: "",
-                            color = TeqSuccessGreen,
+                            color = if (esMensajeError) TeqErrorRed else TeqSuccessGreen,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -251,7 +272,6 @@ fun JefeServicioScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Listado de traslados del equipo técnico para inspección y auditoría (R.21)
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
@@ -259,6 +279,7 @@ fun JefeServicioScreen(
                 items(trasladosFiltrados, key = { it.id }) { tr ->
                     val comentarioActual = comentarios[tr.id] ?: tr.comentarioAuditoria
                     val errorComentario = erroresAuditoria[tr.id]
+                    val sigueEnRuta = tr.estadoAuditoria == EstadoAuditoria.EN_RUTA
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -269,7 +290,6 @@ fun JefeServicioScreen(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            // Cabecera del traslado y estado
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -280,9 +300,17 @@ fun JefeServicioScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        imageVector = if (tr.tieneDesviacion) Icons.Default.Warning else Icons.Default.CheckCircle,
+                                        imageVector = when {
+                                            tr.estadoAuditoria == EstadoAuditoria.RECHAZADO -> Icons.Default.Error
+                                            tr.tieneDesviacion -> Icons.Default.Warning
+                                            else -> Icons.Default.CheckCircle
+                                        },
                                         contentDescription = null,
-                                        tint = if (tr.tieneDesviacion) TeqWarningOrange else TeqSuccessGreen
+                                        tint = when {
+                                            tr.estadoAuditoria == EstadoAuditoria.RECHAZADO -> TeqErrorRed
+                                            tr.tieneDesviacion -> TeqWarningOrange
+                                            else -> TeqSuccessGreen
+                                        }
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Column {
@@ -292,7 +320,7 @@ fun JefeServicioScreen(
                                             color = TeqNavyDark
                                         )
                                         Text(
-                                            text = "Técnico: ${tr.tecnicoNombre} • Vehículo: ${tr.vehiculoPatente}",
+                                            text = "Técnico: ${tr.tecnicoNombre} • Patente: ${tr.vehiculoPatente}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color.DarkGray
                                         )
@@ -300,6 +328,7 @@ fun JefeServicioScreen(
                                 }
                                 Surface(
                                     color = when (tr.estadoAuditoria) {
+                                        EstadoAuditoria.EN_RUTA -> Color(0xFFD6EAF8)
                                         EstadoAuditoria.CON_DESVIACION -> Color(0xFFFFF3E0)
                                         EstadoAuditoria.RECHAZADO -> Color(0xFFFDEDEC)
                                         else -> Color(0xFFE8F8F5)
@@ -311,6 +340,7 @@ fun JefeServicioScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = when (tr.estadoAuditoria) {
+                                            EstadoAuditoria.EN_RUTA -> TeqInfoBlue
                                             EstadoAuditoria.CON_DESVIACION -> TeqWarningOrange
                                             EstadoAuditoria.RECHAZADO -> TeqErrorRed
                                             else -> TeqSuccessGreen
@@ -322,7 +352,6 @@ fun JefeServicioScreen(
 
                             HorizontalDivider()
 
-                            // Inspección de Foto en miniatura, GPS y Justificación del Técnico
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -337,7 +366,7 @@ fun JefeServicioScreen(
                                     if (tr.fotoUri.startsWith("content://") || tr.fotoUri.startsWith("file://")) {
                                         AsyncImage(
                                             model = Uri.parse(tr.fotoUri),
-                                            contentDescription = "Miniatura foto evidencia",
+                                            contentDescription = "Miniatura evidencia",
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop
                                         )
@@ -349,7 +378,7 @@ fun JefeServicioScreen(
                                                 tint = TeqNavyDark
                                             )
                                             Text(
-                                                text = "Foto OK",
+                                                text = if (tr.fotoUri.isBlank()) "Pendiente" else "Foto OK",
                                                 style = MaterialTheme.typography.labelSmall
                                             )
                                         }
@@ -359,17 +388,26 @@ fun JefeServicioScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Declarado: ${tr.kmDeclarados} km vs. Oficial: ${tr.distanciaOficialKm} km (${if (tr.porcentajeDesviacion >= 0) "+" else ""}${tr.porcentajeDesviacion}%)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (tr.tieneDesviacion) TeqWarningOrange else TeqNavyDark
-                                    )
-                                    Text(
-                                        text = "Costo Calculado: $${tr.costoTotalClp} CLP (Peajes: $${tr.peajesClp})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    if (sigueEnRuta) {
+                                        Text(
+                                            text = "En tránsito desde ${tr.fechaHoraInicio} (Odómetro inicial: ${tr.odometroInicial} km)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TeqInfoBlue
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Declarado: ${tr.kmDeclarados} km vs. Oficial: ${tr.distanciaOficialKm} km (${if (tr.porcentajeDesviacion >= 0) "+" else ""}${tr.porcentajeDesviacion}%)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (tr.tieneDesviacion) TeqWarningOrange else TeqNavyDark
+                                        )
+                                        Text(
+                                            text = "Costo Total: $${tr.costoTotalClp} CLP (Peajes: $${tr.peajesClp})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
                                             imageVector = Icons.Default.LocationOn,
@@ -387,65 +425,82 @@ fun JefeServicioScreen(
                                 }
                             }
 
-                            Text(
-                                text = "Justificación Técnico: \"${tr.justificacionTecnico.ifBlank { "En ruta actualmente" }}\"",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.DarkGray
-                            )
-
-                            // Campo de Comentario de Auditoría del Jefe de Servicio (Validado)
-                            CampoValidado(
-                                valor = comentarioActual,
-                                onValorChange = { viewModel.onComentarioAuditoriaChange(tr.id, it) },
-                                etiqueta = "Comentario de Auditoría (Jefe de Servicio)",
-                                icono = Icons.AutoMirrored.Filled.Comment,
-                                error = errorComentario
-                            )
-
-                            // Botones: Aprobar, Rechazar y Abrir Ficha Completa Paso a Paso
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Button(
-                                    onClick = { viewModel.auditarTraslado(tr.id, aprobar = true) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = TeqSuccessGreen),
-                                    modifier = Modifier.weight(1f)
+                            if (sigueEnRuta) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                    Text(
+                                        text = "El técnico aún no cierra esta visita. La auditoría se habilitará al finalizar el tramo.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.DarkGray,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Aprobar", style = MaterialTheme.typography.labelMedium)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    OutlinedButton(onClick = { navController.navigate("ficha_detalle/${tr.id}") }) {
+                                        Text("Ver Ficha")
+                                    }
                                 }
+                            } else {
+                                Text(
+                                    text = "Justificación Técnico: \"${tr.justificacionTecnico.ifBlank { "Sin observación" }}\"",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.DarkGray
+                                )
 
-                                Button(
-                                    onClick = { viewModel.auditarTraslado(tr.id, aprobar = false) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = TeqErrorRed),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Cancel,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Rechazar", style = MaterialTheme.typography.labelMedium)
-                                }
+                                CampoValidado(
+                                    valor = comentarioActual,
+                                    onValorChange = { viewModel.onComentarioAuditoriaChange(tr.id, it) },
+                                    etiqueta = "Comentario de Auditoría (mín. 5 caracteres)",
+                                    icono = Icons.AutoMirrored.Filled.Comment,
+                                    error = errorComentario
+                                )
 
-                                OutlinedButton(
-                                    onClick = { navController.navigate("ficha_detalle/${tr.id}") },
-                                    modifier = Modifier.weight(1.2f)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Description,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ficha", style = MaterialTheme.typography.labelMedium)
+                                    Button(
+                                        onClick = { viewModel.auditarTraslado(tr.id, aprobar = true) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = TeqSuccessGreen),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Aprobar", style = MaterialTheme.typography.labelMedium)
+                                    }
+
+                                    Button(
+                                        onClick = { viewModel.auditarTraslado(tr.id, aprobar = false) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = TeqErrorRed),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Cancel,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Rechazar", style = MaterialTheme.typography.labelMedium)
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { navController.navigate("ficha_detalle/${tr.id}") },
+                                        modifier = Modifier.weight(1.1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Description,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Ficha", style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
                             }
                         }
@@ -461,6 +516,7 @@ fun JefeServicioScreen(
             tarifas = tarifas,
             pendientesSync = pendientesSync,
             sincronizando = sincronizando,
+            viewModel = viewModel,
             onSincronizarClick = { viewModel.sincronizarViajesOffline() },
             onCerrarSesionClick = {
                 mostrarModalTuerca = false

@@ -43,6 +43,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -63,6 +64,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +81,9 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.google.android.gms.location.LocationServices
 import com.teqmed.teqruta.model.EstadoAuditoria
+import com.teqmed.teqruta.model.ParametrosTarifa
+import com.teqmed.teqruta.model.ValidadorTeqRuta
+import com.teqmed.teqruta.model.Vehiculo
 import com.teqmed.teqruta.ui.components.CampoValidado
 import com.teqmed.teqruta.ui.theme.TeqNavyDark
 import com.teqmed.teqruta.ui.theme.TeqNavyPrimary
@@ -87,14 +92,7 @@ import com.teqmed.teqruta.ui.theme.TeqWarningOrange
 import com.teqmed.teqruta.viewmodel.TeqRutaViewModel
 import java.io.File
 import java.util.Locale
-import kotlin.math.roundToInt
 
-/**
- * Pantalla 3: Formulario de Viaje al apretar "Inicio" o "Finalizar" (Proceso P03: R.11 a R.15, R.20).
- * - Al apretar INICIO: Selecciona destino activo, vehículo, odómetro inicial numérico y captura foto de respaldo + GPS.
- * - Al apretar FINALIZAR: Ingresa odómetro final, peajes pagados, foto de respaldo, calcula costo en tiempo real y
- *   exige justificación si el kilometraje supera en >15% la distancia oficial del tramo.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FormularioViajeScreen(
@@ -104,33 +102,43 @@ fun FormularioViajeScreen(
     val context = LocalContext.current
     val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
 
+    val usuario by viewModel.usuarioActual.collectAsState()
     val viajeState by viewModel.viajeState.collectAsState()
     val destinos by viewModel.destinos.collectAsState()
     val vehiculos by viewModel.vehiculos.collectAsState()
     val traslados by viewModel.traslados.collectAsState()
 
-    val viajeEnCurso = traslados.find { it.estadoAuditoria == EstadoAuditoria.EN_RUTA }
+    val correoActual = usuario?.correo.orEmpty()
+    val viajeEnCurso = traslados.find {
+        it.estadoAuditoria == EstadoAuditoria.EN_RUTA &&
+            it.tecnicoCorreo.equals(correoActual, ignoreCase = true)
+    }
     val esModoCierre = viajeEnCurso != null
+    val vehiculosDisponibles = remember(vehiculos, traslados, usuario) {
+        viewModel.obtenerVehiculosDisponiblesConductor()
+    }
 
     var menuDestinoExpandido by remember { mutableStateOf(false) }
     var menuVehiculoExpandido by remember { mutableStateOf(false) }
-    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
+    // rememberSaveable evita perder la foto si Android recrea la Activity al abrir la camara nativa
+    var tempCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var mostrarDialogoPermisoCamara by remember { mutableStateOf(false) }
 
-    // Recurso Nativo 2: Cámara y Galería (Patrón exacto de MainActivity.kt en camara_geolocalizacion)
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            viewModel.onViajeFotoCapturada(uri.toString())
+            val persistida = copiarImagenGaleriaAPersistente(context, uri)
+            viewModel.onViajeFotoCapturada(persistida ?: uri.toString())
         }
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        if (success && tempCameraUri != null) {
-            viewModel.onViajeFotoCapturada(tempCameraUri.toString())
+        val capturada = tempCameraUriString
+        if (success && !capturada.isNullOrBlank()) {
+            viewModel.onViajeFotoCapturada(capturada)
         }
     }
 
@@ -138,8 +146,8 @@ fun FormularioViajeScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            val uri = crearArchivoFotoTemporal(context)
-            tempCameraUri = uri
+            val uri = crearArchivoFotoPersistente(context)
+            tempCameraUriString = uri.toString()
             cameraLauncher.launch(uri)
         } else {
             mostrarDialogoPermisoCamara = true
@@ -147,20 +155,25 @@ fun FormularioViajeScreen(
     }
 
     fun abrirCamaraNativa() {
-        val check = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
-        if (check == PackageManager.PERMISSION_GRANTED) {
-            val uri = crearArchivoFotoTemporal(context)
-            tempCameraUri = uri
-            cameraLauncher.launch(uri)
-        } else {
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        try {
+            val check = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
+            if (check == PackageManager.PERMISSION_GRANTED) {
+                val uri = crearArchivoFotoPersistente(context)
+                tempCameraUriString = uri.toString()
+                cameraLauncher.launch(uri)
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        } catch (_: Exception) {
+            viewModel.mostrarFeedbackAnimado("No se pudo abrir la cámara en este dispositivo.", esError = true)
         }
     }
 
     @SuppressLint("MissingPermission")
     fun refrescarGpsEnFormulario() {
-        val check = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-        if (check == PackageManager.PERMISSION_GRANTED) {
+        val checkFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+        val checkCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (checkFine == PackageManager.PERMISSION_GRANTED || checkCoarse == PackageManager.PERMISSION_GRANTED) {
             fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
                 if (loc != null) {
                     val lat = String.format(Locale.US, "%.4f", loc.latitude)
@@ -172,21 +185,45 @@ fun FormularioViajeScreen(
     }
 
     val destinoSeleccionado = destinos.find { it.id == viajeState.destinoId }
-    val vehiculoSeleccionado = vehiculos.find { it.patente == viajeState.vehiculoPatente }
+    val vehiculoSeleccionado = vehiculos.find { it.patente.equals(viajeState.vehiculoPatente, ignoreCase = true) }
+    val ultimoOdoVehiculo = remember(vehiculoSeleccionado, traslados) {
+        vehiculoSeleccionado?.let { viewModel.obtenerUltimoOdometroVehiculo(it.patente) } ?: 0
+    }
 
-    // Cálculo en tiempo real para previsualización en modo Cierre
+    // Previsualización en tiempo real en modo cierre
     val odoIniVal = viajeEnCurso?.odometroInicial ?: (viajeState.odometroInicial.toIntOrNull() ?: 0)
-    val odoFinVal = viajeState.odometroFinal.toIntOrNull() ?: 0
-    val kmCalculados = if (esModoCierre && odoFinVal > odoIniVal) odoFinVal - odoIniVal else 0
+    val odoFinVal = viajeState.odometroFinal.toLongOrNull() ?: 0L
+    val kmCalculados = if (esModoCierre && odoFinVal > odoIniVal && (odoFinVal - odoIniVal) <= ValidadorTeqRuta.MAX_KM_UN_VIAJE) {
+        (odoFinVal - odoIniVal).toInt()
+    } else 0
     val distOficial = viajeEnCurso?.distanciaOficialKm ?: (destinoSeleccionado?.distanciaOficialKm ?: 1.0)
-    val desvPorcentaje = if (kmCalculados > 0 && distOficial > 0) {
-        (((kmCalculados - distOficial) / distOficial) * 1000.0).roundToInt() / 10.0
-    } else 0.0
-    val hayDesvio = desvPorcentaje > 15.0
+    val desvPorcentaje = ValidadorTeqRuta.calcularPorcentajeDesviacion(kmCalculados, distOficial)
+    val hayDesvio = desvPorcentaje > ValidadorTeqRuta.UMBRAL_DESVIACION_PCT
+    val peajesActuales = viajeState.peajesClp.toIntOrNull()?.coerceIn(0, ValidadorTeqRuta.MAX_PEAJES_CLP) ?: 0
+
+    val costoEstimadoVista = remember(kmCalculados, peajesActuales, viajeEnCurso) {
+        if (viajeEnCurso == null || kmCalculados <= 0) 0
+        else {
+            val calc = Vehiculo(
+                id = "",
+                patente = viajeEnCurso.vehiculoPatente,
+                marcaModelo = viajeEnCurso.vehiculoMarca,
+                tipo = viajeEnCurso.vehiculoTipo,
+                rendimientoKmL = viajeEnCurso.rendimientoAplicado,
+                trabajadorAsignado = viajeEnCurso.tecnicoNombre
+            ).crearCalculadora(
+                ParametrosTarifa(
+                    precioCombustibleLitro = viajeEnCurso.tarifaCombustibleAplicada,
+                    reembolsoParticularKm = viajeEnCurso.reembolsoKmAplicado
+                )
+            )
+            calc.calcularCostoTotal(kmCalculados, peajesActuales)
+        }
+    }
 
     val colorTarjetaCalculo by animateColorAsState(
         targetValue = if (hayDesvio) Color(0xFFFDEDEC) else Color(0xFFE8F8F5),
-        animationSpec = tween(durationMillis = 400),
+        animationSpec = tween(durationMillis = 350),
         label = "color_alerta_desvio"
     )
 
@@ -222,9 +259,6 @@ fun FormularioViajeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!esModoCierre) {
-                // ============================================================
-                // PASO A: APERTURA DEL TRASLADO (AL APRETAR INICIO)
-                // ============================================================
                 Text(
                     text = "1. Seleccione Destino, Vehículo y Odómetro Inicial",
                     style = MaterialTheme.typography.titleMedium,
@@ -232,7 +266,7 @@ fun FormularioViajeScreen(
                     color = TeqNavyDark
                 )
 
-                // Selector de Destino Activo (Clínica / Hospital)
+                // Selector de Destino
                 ExposedDropdownMenuBox(
                     expanded = menuDestinoExpandido,
                     onExpandedChange = { menuDestinoExpandido = !menuDestinoExpandido }
@@ -240,12 +274,15 @@ fun FormularioViajeScreen(
                     OutlinedTextField(
                         value = destinoSeleccionado?.let {
                             "${it.nombre} (${it.ciudad} • ${it.distanciaOficialKm} km)"
-                        } ?: "Seleccione un destino activo...",
+                        } ?: "Seleccione una clínica u hospital...",
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Destino Activo (Clínica / Hospital)") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuDestinoExpandido) },
                         isError = viajeState.errores.destinoId != null,
+                        supportingText = viajeState.errores.destinoId?.let { err ->
+                            { Text(text = err, color = MaterialTheme.colorScheme.error) }
+                        },
                         modifier = Modifier
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
@@ -257,7 +294,7 @@ fun FormularioViajeScreen(
                         destinos.forEach { d ->
                             DropdownMenuItem(
                                 text = {
-                                    Text("${d.nombre} - ${d.ciudad} (Dist. Oficial: ${d.distanciaOficialKm} km)")
+                                    Text("${d.nombre} - ${d.ciudad} (Oficial: ${d.distanciaOficialKm} km)")
                                 },
                                 onClick = {
                                     viewModel.onViajeDestinoChange(d.id)
@@ -268,7 +305,7 @@ fun FormularioViajeScreen(
                     }
                 }
 
-                // Selector de Vehículo Asignado
+                // Selector de Vehículo disponible
                 ExposedDropdownMenuBox(
                     expanded = menuVehiculoExpandido,
                     onExpandedChange = { menuVehiculoExpandido = !menuVehiculoExpandido }
@@ -276,7 +313,7 @@ fun FormularioViajeScreen(
                     OutlinedTextField(
                         value = vehiculoSeleccionado?.let {
                             "${it.patente} • ${it.marcaModelo} (${it.tipo} - ${it.rendimientoKmL} km/L)"
-                        } ?: "Seleccione vehículo...",
+                        } ?: "Seleccione vehículo disponible...",
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Vehículo Utilizado") },
@@ -285,6 +322,17 @@ fun FormularioViajeScreen(
                         },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuVehiculoExpandido) },
                         isError = viajeState.errores.vehiculoPatente != null,
+                        supportingText = {
+                            val err = viajeState.errores.vehiculoPatente
+                            if (err != null) {
+                                Text(text = err, color = MaterialTheme.colorScheme.error)
+                            } else if (vehiculoSeleccionado != null && ultimoOdoVehiculo > 0) {
+                                Text(
+                                    text = "Último odómetro registrado en ${vehiculoSeleccionado.patente}: $ultimoOdoVehiculo km",
+                                    color = Color.DarkGray
+                                )
+                            }
+                        },
                         modifier = Modifier
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
@@ -293,7 +341,7 @@ fun FormularioViajeScreen(
                         expanded = menuVehiculoExpandido,
                         onDismissRequest = { menuVehiculoExpandido = false }
                     ) {
-                        vehiculos.forEach { v ->
+                        vehiculosDisponibles.forEach { v ->
                             DropdownMenuItem(
                                 text = {
                                     Text("${v.patente} - ${v.marcaModelo} (${v.tipo} • ${v.rendimientoKmL} km/L)")
@@ -307,19 +355,15 @@ fun FormularioViajeScreen(
                     }
                 }
 
-                // Campo Odómetro Inicial Numérico
                 CampoValidado(
                     valor = viajeState.odometroInicial,
                     onValorChange = viewModel::onViajeOdometroInicialChange,
-                    etiqueta = "Odómetro Inicial Numérico (km en tablero)",
+                    etiqueta = "Odómetro Inicial en Tablero (km)",
                     icono = Icons.Default.Speed,
                     error = viajeState.errores.odometroInicial,
                     tipoTeclado = KeyboardType.Number
                 )
             } else {
-                // ============================================================
-                // PASO B: CIERRE DEL TRASLADO (AL APRETAR FINALIZAR)
-                // ============================================================
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     modifier = Modifier.fillMaxWidth()
@@ -332,24 +376,22 @@ fun FormularioViajeScreen(
                         )
                         Text(
                             text = "• Vehículo: ${viajeEnCurso?.vehiculoPatente} (${viajeEnCurso?.vehiculoTipo})\n" +
-                                    "• Odómetro Inicial: ${viajeEnCurso?.odometroInicial} km\n" +
-                                    "• Distancia Oficial del Tramo: ${viajeEnCurso?.distanciaOficialKm} km",
+                                "• Odómetro Inicial: ${viajeEnCurso?.odometroInicial} km\n" +
+                                "• Distancia Oficial del Tramo: ${viajeEnCurso?.distanciaOficialKm} km",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
 
-                // Campo Odómetro Final Numérico
                 CampoValidado(
                     valor = viajeState.odometroFinal,
                     onValorChange = viewModel::onViajeOdometroFinalChange,
-                    etiqueta = "Odómetro Final Numérico (km al llegar)",
+                    etiqueta = "Odómetro Final al Llegar (mayor a ${viajeEnCurso?.odometroInicial ?: 0} km)",
                     icono = Icons.Default.Speed,
                     error = viajeState.errores.odometroFinal,
                     tipoTeclado = KeyboardType.Number
                 )
 
-                // Campo Peajes Pagados en CLP
                 CampoValidado(
                     valor = viajeState.peajesClp,
                     onValorChange = viewModel::onViajePeajesChange,
@@ -359,7 +401,6 @@ fun FormularioViajeScreen(
                     tipoTeclado = KeyboardType.Number
                 )
 
-                // Tarjeta animada con cálculo automático de kilómetros, desvío y costo (R.15, R.20, IE 2.2.2)
                 AnimatedVisibility(visible = kmCalculados > 0) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = colorTarjetaCalculo),
@@ -375,9 +416,9 @@ fun FormularioViajeScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (hayDesvio) {
-                                        "ALERTA DE DESVIACIÓN DETECTADA (+$desvPorcentaje%)"
+                                        "DESVIACIÓN DETECTADA (+$desvPorcentaje%)"
                                     } else {
-                                        "Distancia Dentro del Rango Oficial ($desvPorcentaje%)"
+                                        "Tramo Dentro del Rango Oficial ($desvPorcentaje%)"
                                     },
                                     fontWeight = FontWeight.Bold,
                                     color = if (hayDesvio) TeqWarningOrange else TeqSuccessGreen
@@ -385,14 +426,14 @@ fun FormularioViajeScreen(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "• Km Declarados: $kmCalculados km (Oficial: $distOficial km)",
+                                text = "• Km Declarados: $kmCalculados km (Oficial: $distOficial km)\n" +
+                                    "• Costo Total Estimado: $$costoEstimadoVista CLP",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
                 }
 
-                // Campo Justificación (Obligatorio si hay desviación > 15%)
                 CampoValidado(
                     valor = viajeState.justificacion,
                     onValorChange = viewModel::onViajeJustificacionChange,
@@ -407,9 +448,7 @@ fun FormularioViajeScreen(
                 )
             }
 
-            // ================================================================
-            // SECCIÓN DE RECURSOS NATIVOS: CÁMARA (FOTO RESPALDO) Y GPS
-            // ================================================================
+            // Recursos Nativos: Cámara y GPS
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -420,14 +459,17 @@ fun FormularioViajeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Fotografía para Capturar Respaldos (Odómetro / Peaje)",
+                        text = if (esModoCierre) {
+                            "Fotografía Obligatoria de Respaldo (Odómetro / Peaje)"
+                        } else {
+                            "Fotografía de Inicio de Ruta (Opcional al salir)"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = TeqNavyDark
                     )
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Previsualización de la foto capturada (Patrón camara_geolocalizacion)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -526,7 +568,6 @@ fun FormularioViajeScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Coordenada GPS estampada
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
@@ -550,18 +591,41 @@ fun FormularioViajeScreen(
                 }
             }
 
-            // Botón Principal de Confirmación
+            AnimatedVisibility(visible = viajeState.errores.general != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFFDEDEC), RoundedCornerShape(8.dp))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Error,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = viajeState.errores.general ?: "",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
             Button(
                 onClick = {
-                    val exito = if (esModoCierre) {
-                        viewModel.validarYFinalizarViaje()
+                    if (esModoCierre) {
+                        viewModel.confirmarFinalizacionViaje {
+                            navController.popBackStack()
+                        }
                     } else {
-                        viewModel.validarEIniciarViaje()
-                    }
-                    if (exito) {
-                        navController.popBackStack()
+                        viewModel.confirmarInicioViaje {
+                            navController.popBackStack()
+                        }
                     }
                 },
+                enabled = !viajeState.guardando,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (esModoCierre) TeqSuccessGreen else TeqNavyPrimary
                 ),
@@ -569,22 +633,31 @@ fun FormularioViajeScreen(
                     .fillMaxWidth()
                     .height(54.dp)
             ) {
-                Text(
-                    text = if (esModoCierre) "CERRAR VISITA Y CALCULAR COSTO" else "CONFIRMAR INICIO DE VIAJE",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                if (viajeState.guardando) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("GUARDANDO TRASLADO...", fontWeight = FontWeight.Bold)
+                } else {
+                    Text(
+                        text = if (esModoCierre) "CERRAR VISITA Y CALCULAR COSTO" else "CONFIRMAR INICIO DE VIAJE",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
 
-    // Diálogo cuando el permiso de Cámara es denegado (Patrón camara_geolocalizacion)
     if (mostrarDialogoPermisoCamara) {
         AlertDialog(
             onDismissRequest = { mostrarDialogoPermisoCamara = false },
             title = { Text("Permiso de Cámara Requerido") },
             text = {
-                Text("Para capturar fotografías de respaldo del odómetro o peajes es necesario otorgar el permiso de Cámara. ¿Deseas solicitarlo nuevamente?")
+                Text("Para capturar fotografías de respaldo del odómetro o peajes es necesario otorgar el permiso de Cámara.")
             },
             confirmButton = {
                 Button(
@@ -605,14 +678,32 @@ fun FormularioViajeScreen(
     }
 }
 
-private fun crearArchivoFotoTemporal(context: Context): Uri {
-    val tempFile = File.createTempFile("respaldo_teqruta_", ".jpg", context.cacheDir).apply {
-        createNewFile()
-        deleteOnExit()
-    }
+private fun crearArchivoFotoPersistente(context: Context): Uri {
+    val carpeta = File(context.filesDir, "evidencias").apply { mkdirs() }
+    val archivo = File(carpeta, "respaldo_camara_${System.currentTimeMillis()}.jpg")
+    archivo.createNewFile()
     return FileProvider.getUriForFile(
         context,
         "${context.packageName}.fileprovider",
-        tempFile
+        archivo
     )
+}
+
+private fun copiarImagenGaleriaAPersistente(context: Context, origen: Uri): String? {
+    return try {
+        val carpeta = File(context.filesDir, "evidencias").apply { mkdirs() }
+        val destino = File(carpeta, "respaldo_galeria_${System.currentTimeMillis()}.jpg")
+        context.contentResolver.openInputStream(origen)?.use { input ->
+            destino.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+        FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            destino
+        ).toString()
+    } catch (_: Exception) {
+        null
+    }
 }

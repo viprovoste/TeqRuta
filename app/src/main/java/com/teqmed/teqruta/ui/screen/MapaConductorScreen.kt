@@ -8,10 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -62,6 +61,7 @@ import com.google.android.gms.location.Priority
 import com.teqmed.teqruta.model.EstadoAuditoria
 import com.teqmed.teqruta.ui.components.MapaRadarGps
 import com.teqmed.teqruta.ui.components.ModalConfiguracionTuerca
+import com.teqmed.teqruta.ui.theme.TeqErrorRed
 import com.teqmed.teqruta.ui.theme.TeqNavyDark
 import com.teqmed.teqruta.ui.theme.TeqNavyPrimary
 import com.teqmed.teqruta.ui.theme.TeqSuccessGreen
@@ -69,13 +69,6 @@ import com.teqmed.teqruta.ui.theme.TeqWarningOrange
 import com.teqmed.teqruta.viewmodel.TeqRutaViewModel
 import java.util.Locale
 
-/**
- * Pantalla 2: Pantalla Principal del Conductor (Proceso P03: R.11 a R.19).
- * Diseño:
- * - Mapa central que marca dónde se encuentra la persona (GPS Nativo).
- * - Abajo un botón principal que dice "INICIO" (o "FINALIZAR VIAJE" si va en ruta).
- * - Al lado del botón, una tuerca (⚙️) para abrir Configuración y Cerrar Sesión.
- */
 @Composable
 fun MapaConductorScreen(
     navController: NavController,
@@ -88,53 +81,57 @@ fun MapaConductorScreen(
     val traslados by viewModel.traslados.collectAsState()
     val tarifas by viewModel.tarifas.collectAsState()
     val viajeState by viewModel.viajeState.collectAsState()
+    val conexion by viewModel.conexionState.collectAsState()
     val mensajeAnimado by viewModel.mensajeExitoAnimado.collectAsState()
+    val esMensajeError by viewModel.esMensajeError.collectAsState()
     val sincronizando by viewModel.sincronizandoOffline.collectAsState()
 
     var mostrarModalTuerca by remember { mutableStateOf(false) }
     var mostrarDialogoPermisoGps by remember { mutableStateOf(false) }
 
-    val viajeEnCurso = traslados.find { it.estadoAuditoria == EstadoAuditoria.EN_RUTA }
+    // Aislamiento estricto por usuario: cada tecnico solo ve y gestiona sus propios traslados
+    val correoActual = usuario?.correo.orEmpty()
+    val misTraslados = remember(traslados, correoActual) {
+        traslados.filter { it.tecnicoCorreo.equals(correoActual, ignoreCase = true) }
+    }
+    val viajeEnCurso = misTraslados.find { it.estadoAuditoria == EstadoAuditoria.EN_RUTA }
     val estaEnRuta = viajeEnCurso != null
-    val pendientesSync = traslados.count { !it.sincronizado && it.estadoAuditoria != EstadoAuditoria.EN_RUTA }
+    val pendientesSync = misTraslados.count { !it.sincronizado }
 
-    // Animaciones de estado (Patrón exacto de PantallaPrincipal.kt en AnimacionesEstados)
     val colorBotonPrincipal by animateColorAsState(
         targetValue = if (estaEnRuta) TeqWarningOrange else TeqNavyPrimary,
-        animationSpec = tween(durationMillis = 500),
+        animationSpec = tween(durationMillis = 450),
         label = "color_boton_viaje"
     )
 
     val textoBotonPrincipal by remember(estaEnRuta) {
         derivedStateOf {
-            if (estaEnRuta) "FINALIZAR VIAJE EN CURSO" else "INICIO (INICIAR VIAJE)"
+            if (estaEnRuta) "FINALIZAR VIAJE EN CURSO" else "INICIO (NUEVO TRASLADO)"
         }
     }
 
-    // Recurso Nativo 1: Geolocalización GPS (Patrón de LocationActivity.kt en camara_geolocalizacion)
     @SuppressLint("MissingPermission")
     fun obtenerCoordenadasDispositivo() {
-        fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
-            .addOnSuccessListener { location ->
-                if (location != null) {
-                    val lat = String.format(Locale.US, "%.4f", location.latitude)
-                    val lon = String.format(Locale.US, "%.4f", location.longitude)
-                    viewModel.onUbicacionGpsActualizada("Lat: $lat, Lon: $lon (GPS Dispositivo)")
-                } else {
-                    fusedLocationClient.lastLocation.addOnSuccessListener { lastLoc ->
-                        if (lastLoc != null) {
-                            val lat = String.format(Locale.US, "%.4f", lastLoc.latitude)
-                            val lon = String.format(Locale.US, "%.4f", lastLoc.longitude)
-                            viewModel.onUbicacionGpsActualizada("Lat: $lat, Lon: $lon (GPS Activo)")
-                        } else {
-                            viewModel.onUbicacionGpsActualizada("Lat: -36.8269, Lon: -73.0497 (Sede Concepción)")
+        try {
+            fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                .addOnSuccessListener { location ->
+                    if (location != null) {
+                        val lat = String.format(Locale.US, "%.4f", location.latitude)
+                        val lon = String.format(Locale.US, "%.4f", location.longitude)
+                        viewModel.onUbicacionGpsActualizada("Lat: $lat, Lon: $lon (GPS Dispositivo)")
+                    } else {
+                        fusedLocationClient.lastLocation.addOnSuccessListener { lastLoc ->
+                            if (lastLoc != null) {
+                                val lat = String.format(Locale.US, "%.4f", lastLoc.latitude)
+                                val lon = String.format(Locale.US, "%.4f", lastLoc.longitude)
+                                viewModel.onUbicacionGpsActualizada("Lat: $lat, Lon: $lon (GPS Activo)")
+                            }
                         }
                     }
                 }
-            }
-            .addOnFailureListener {
-                viewModel.onUbicacionGpsActualizada("Lat: -36.8269, Lon: -73.0497 (Sede Concepción)")
-            }
+        } catch (_: Exception) {
+            viewModel.onUbicacionGpsActualizada("Lat: -36.8269, Lon: -73.0497 (Sede Concepción)")
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -166,7 +163,8 @@ fun MapaConductorScreen(
 
     LaunchedEffect(Unit) {
         val fineCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-        if (fineCheck == PackageManager.PERMISSION_GRANTED) {
+        val coarseCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (fineCheck == PackageManager.PERMISSION_GRANTED || coarseCheck == PackageManager.PERMISSION_GRANTED) {
             obtenerCoordenadasDispositivo()
         }
     }
@@ -177,13 +175,12 @@ fun MapaConductorScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Barra Superior Informativa
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "TeqRuta – Terreno",
                     style = MaterialTheme.typography.titleLarge,
@@ -191,29 +188,33 @@ fun MapaConductorScreen(
                     color = TeqNavyDark
                 )
                 Text(
-                    text = "Conductor: ${usuario?.nombre ?: "Juan Pérez"}",
+                    text = "Técnico: ${usuario?.nombre ?: "Sin sesión"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.DarkGray
                 )
             }
             Surface(
-                color = if (pendientesSync > 0) Color(0xFFFFF3E0) else Color(0xFFE8F8F5),
-                shape = RoundedCornerShape(20.dp)
+                color = if (pendientesSync > 0 || !conexion.conectadoOnline) Color(0xFFFFF3E0) else Color(0xFFE8F8F5),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.clickable { mostrarModalTuerca = true }
             ) {
                 Text(
-                    text = if (pendientesSync > 0) "Offline ($pendientesSync por sync)" else "Sincronizado OK",
+                    text = when {
+                        pendientesSync > 0 -> "Offline ($pendientesSync pend.)"
+                        conexion.conectadoOnline -> "API Online"
+                        else -> "Modo Local"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = if (pendientesSync > 0) TeqWarningOrange else TeqSuccessGreen,
+                    color = if (pendientesSync > 0 || !conexion.conectadoOnline) TeqWarningOrange else TeqSuccessGreen,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
         }
 
-        // Banner animado de confirmación cuando se guarda o sincroniza un viaje (IE 2.2.2)
         AnimatedVisibility(visible = mensajeAnimado != null) {
             Surface(
-                color = Color(0xFFE8F8F5),
+                color = if (esMensajeError) Color(0xFFFDEDEC) else Color(0xFFE8F8F5),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -224,14 +225,14 @@ fun MapaConductorScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
+                        imageVector = if (esMensajeError) Icons.Default.Error else Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = TeqSuccessGreen
+                        tint = if (esMensajeError) TeqErrorRed else TeqSuccessGreen
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = mensajeAnimado ?: "",
-                        color = TeqSuccessGreen,
+                        color = if (esMensajeError) TeqErrorRed else TeqSuccessGreen,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -241,7 +242,6 @@ fun MapaConductorScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // MAPA PRINCIPAL QUE MARCA DÓNDE SE ENCUENTRA LA PERSONA
         MapaRadarGps(
             coordenadasGps = viajeState.gpsActual,
             viajeEnCurso = viajeEnCurso,
@@ -253,51 +253,78 @@ fun MapaConductorScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Historial rápido de últimos viajes (permite tocar para abrir la Ficha Completa paso a paso)
         Text(
-            text = "Mis Últimos Traslados Registrados (Toque para ver Ficha):",
+            text = "Mis Traslados Registrados (${misTraslados.size}):",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = TeqNavyDark
         )
         Spacer(modifier = Modifier.height(4.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(traslados) { tr ->
-                Card(
-                    modifier = Modifier
-                        .width(235.dp)
-                        .clickable { navController.navigate("ficha_detalle/${tr.id}") },
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (tr.tieneDesviacion) Icons.Default.Warning else Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = if (tr.tieneDesviacion) TeqWarningOrange else TeqSuccessGreen,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
+
+        if (misTraslados.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Text(
+                    text = "Aún no registras traslados con tu cuenta. Presiona INICIO abajo para abrir tu primera visita.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.DarkGray,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(misTraslados, key = { it.id }) { tr ->
+                    Card(
+                        modifier = Modifier
+                            .width(240.dp)
+                            .clickable {
+                                navController.navigate("ficha_detalle/${tr.id}") {
+                                    launchSingleTop = true
+                                }
+                            },
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = when {
+                                        tr.estadoAuditoria == EstadoAuditoria.RECHAZADO -> Icons.Default.Error
+                                        tr.tieneDesviacion -> Icons.Default.Warning
+                                        else -> Icons.Default.CheckCircle
+                                    },
+                                    contentDescription = null,
+                                    tint = when {
+                                        tr.estadoAuditoria == EstadoAuditoria.RECHAZADO -> TeqErrorRed
+                                        tr.tieneDesviacion -> TeqWarningOrange
+                                        else -> TeqSuccessGreen
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = tr.destinoNombre,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
                             Text(
-                                text = tr.destinoNombre,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
+                                text = if (tr.estadoAuditoria == EstadoAuditoria.EN_RUTA) {
+                                    "En Ruta • Odómetro Ini: ${tr.odometroInicial} km"
+                                } else {
+                                    "${tr.kmDeclarados} km • Total: $${tr.costoTotalClp} (${tr.estadoAuditoria.etiqueta})"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.DarkGray,
                                 maxLines = 1
                             )
                         }
-                        Text(
-                            text = if (tr.estadoAuditoria == EstadoAuditoria.EN_RUTA) {
-                                "En Ruta • Odo Ini: ${tr.odometroInicial} km"
-                            } else {
-                                "${tr.kmDeclarados} km • Costo: $${tr.costoTotalClp} CLP"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.DarkGray
-                        )
                     }
                 }
             }
@@ -305,7 +332,6 @@ fun MapaConductorScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // BARRA INFERIOR: BOTÓN "INICIO" + TUERCA DE CONFIGURACIÓN (⚙️) AL LADO
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -314,7 +340,9 @@ fun MapaConductorScreen(
             Button(
                 onClick = {
                     viewModel.prepararFormularioViaje()
-                    navController.navigate("formulario_viaje")
+                    navController.navigate("formulario_viaje") {
+                        launchSingleTop = true
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = colorBotonPrincipal),
                 shape = RoundedCornerShape(14.dp),
@@ -334,7 +362,6 @@ fun MapaConductorScreen(
                 )
             }
 
-            // Botón de Tuerca ⚙️ al lado para Configuración y Cerrar Sesión
             FilledTonalIconButton(
                 onClick = { mostrarModalTuerca = true },
                 shape = RoundedCornerShape(14.dp),
@@ -350,13 +377,13 @@ fun MapaConductorScreen(
         }
     }
 
-    // Modal de Configuración (Tuerca ⚙️)
     if (mostrarModalTuerca) {
         ModalConfiguracionTuerca(
             usuario = usuario,
             tarifas = tarifas,
             pendientesSync = pendientesSync,
             sincronizando = sincronizando,
+            viewModel = viewModel,
             onSincronizarClick = { viewModel.sincronizarViajesOffline() },
             onCerrarSesionClick = {
                 mostrarModalTuerca = false
@@ -369,13 +396,12 @@ fun MapaConductorScreen(
         )
     }
 
-    // Diálogo seguro cuando el permiso de Ubicación GPS es denegado (IE 2.4.1)
     if (mostrarDialogoPermisoGps) {
         AlertDialog(
             onDismissRequest = { mostrarDialogoPermisoGps = false },
             title = { Text("Permiso de Ubicación Requerido") },
             text = {
-                Text("Para marcar dónde te encuentras en el mapa y respaldar el traslado es necesario otorgar el permiso de geolocalización GPS.")
+                Text("Para registrar las coordenadas del traslado en terreno se requiere acceso a la ubicación GPS del dispositivo.")
             },
             confirmButton = {
                 Button(
@@ -389,7 +415,7 @@ fun MapaConductorScreen(
                         )
                     }
                 ) {
-                    Text("Solicitar Permiso")
+                    Text("Permitir Ubicación")
                 }
             },
             dismissButton = {

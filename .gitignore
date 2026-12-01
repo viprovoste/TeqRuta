@@ -9,7 +9,13 @@
 /.idea/assetWizardSettings.xml
 .DS_Store
 /build
+/app/build
 /captures
 .externalNativeBuild
 .cxx
 local.properties
+
+# Backend Spring Boot artefactos temporales y BD local
+backend/target/
+backend/data/
+backend/.mvn/

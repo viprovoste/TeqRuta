@@ -184,24 +184,23 @@ class TeqRutaBackendTests {
     }
 
     @Test
-    void jefeServicioConsultaResumenPeroTecnicoNoTienePermiso() {
-        String tokenJefe = loginComo("jefe@teqmed.cl", "123456");
+    void perfilFinanzasConsultaResumenPeroNoPuedeAuditar() {
+        String tokenFinanzas = loginComo("gerencia@teqmed.cl", "123456");
 
         ResponseEntity<String> resumen = rest.exchange(
                 "/api/reportes/resumen",
                 HttpMethod.GET,
-                new HttpEntity<>(cabecerasFirmadas(tokenJefe, "GET", "/api/reportes/resumen")),
+                new HttpEntity<>(cabecerasFirmadas(tokenFinanzas, "GET", "/api/reportes/resumen")),
                 String.class
         );
         assertEquals(HttpStatus.OK, resumen.getStatusCode());
 
-        String tokenTecnico = loginComo("juan.perez@teqmed.cl", "123456");
-        ResponseEntity<String> intentoResumen = rest.exchange(
-                "/api/reportes/resumen",
-                HttpMethod.GET,
-                new HttpEntity<>(cabecerasFirmadas(tokenTecnico, "GET", "/api/reportes/resumen")),
+        ResponseEntity<String> intentoAuditar = rest.exchange(
+                "/api/traslados/TR-1001/auditar",
+                HttpMethod.PUT,
+                new HttpEntity<>(new AuditarTrasladoRequest(true, "Intento desde finanzas"), cabecerasFirmadas(tokenFinanzas, "PUT", "/api/traslados/TR-1001/auditar")),
                 String.class
         );
-        assertEquals(HttpStatus.FORBIDDEN, intentoResumen.getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, intentoAuditar.getStatusCode());
     }
 }

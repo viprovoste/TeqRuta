@@ -23,8 +23,14 @@ interface TeqRutaApiService {
     @POST("api/auth/registro")
     suspend fun registrar(@Body request: RegistroRequestDto): AuthResponseDto
 
+    @POST("api/auth/recuperar-clave")
+    suspend fun recuperarClave(@Body request: RecuperarClaveRequestDto): Map<String, String>
+
     @GET("api/usuarios")
     suspend fun obtenerUsuarios(): List<UsuarioRemotoDto>
+
+    @PUT("api/usuarios/perfil")
+    suspend fun actualizarPerfil(@Body request: ActualizarPerfilRequestDto): UsuarioRemotoDto
 
     // Catalogo de flota de vehiculos
     @GET("api/vehiculos")

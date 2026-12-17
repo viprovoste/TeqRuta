@@ -4,14 +4,16 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Perfiles del Caso TeqRuta (TEQMED SpA) con privilegios diferenciados:
+ * Los 4 perfiles del Caso TeqRuta (TEQMED SpA) con privilegios diferenciados:
  * - TECNICO: Registra apertura y cierre de sus propios traslados en terreno.
- * - JEFE_SERVICIO: Revisa evidencias, desviaciones (>15%), costos y aprueba o rechaza traslados.
+ * - JEFE_SERVICIO: Revisa evidencias, desviaciones (>15%) y aprueba o rechaza traslados cerrados.
+ * - FINANZAS: Consulta costos reales por cliente, tecnico y vehiculo para evaluar contratos.
  * - ADMIN: Mantiene actualizados vehiculos, destinos (clinicas) y tarifas de combustible.
  */
 enum class RolUsuario(val etiqueta: String) {
     TECNICO("Técnico de Servicio"),
-    JEFE_SERVICIO("Jefe de Servicio / Finanzas"),
+    JEFE_SERVICIO("Jefe de Servicio Técnico"),
+    FINANZAS("Gerencia y Finanzas"),
     ADMIN("Administrador del Sistema")
 }
 

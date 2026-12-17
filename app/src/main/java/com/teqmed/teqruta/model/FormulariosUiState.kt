@@ -1,8 +1,14 @@
 package com.teqmed.teqruta.model
 
 // ============================================================================
-// 1. FORMULARIO DE LOGIN Y REGISTRO DE USUARIOS
+// 1. LOGIN, REGISTRO Y RECUPERACIÓN DE CONTRASEÑA
 // ============================================================================
+enum class ModoAutenticacion {
+    LOGIN,
+    REGISTRO,
+    RECUPERAR_CLAVE
+}
+
 data class LoginErrores(
     val nombre: String? = null,
     val correo: String? = null,
@@ -12,19 +18,33 @@ data class LoginErrores(
 )
 
 data class LoginUiState(
-    val esModoRegistro: Boolean = false,
+    val modo: ModoAutenticacion = ModoAutenticacion.LOGIN,
     val nombre: String = "",
     val correo: String = "",
     val clave: String = "",
     val confirmarClave: String = "",
     val rolSeleccionado: RolUsuario = RolUsuario.TECNICO,
     val procesando: Boolean = false,
+    val mensajeExito: String? = null,
     val errores: LoginErrores = LoginErrores()
-)
+) {
+    val esModoRegistro: Boolean get() = modo == ModoAutenticacion.REGISTRO
+    val esModoRecuperacion: Boolean get() = modo == ModoAutenticacion.RECUPERAR_CLAVE
+}
 
 // ============================================================================
-// 2. CONFIGURACIÓN DE CONEXIÓN A SERVIDOR / TÚNEL NGROK
+// 2. EDICIÓN DE PERFIL DE USUARIO Y CONEXIÓN NGROK
 // ============================================================================
+data class PerfilUiState(
+    val nombre: String = "",
+    val claveActual: String = "",
+    val nuevaClave: String = "",
+    val errorNombre: String? = null,
+    val errorClaveActual: String? = null,
+    val errorNuevaClave: String? = null,
+    val guardando: Boolean = false
+)
+
 data class ConexionServidorUiState(
     val urlServidor: String = "http://10.0.2.2:8080/",
     val conectadoOnline: Boolean = false,

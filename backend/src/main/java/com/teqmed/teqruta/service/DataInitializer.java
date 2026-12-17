@@ -48,11 +48,12 @@ public class DataInitializer implements CommandLineRunner {
     public void run(String... args) {
         String claveBase = passwordEncoder.encode("123456");
 
-        // Perfiles de usuario pre-cargados (Tecnico, Jefe de Servicio, Administrador)
+        // Asegurar los 4 perfiles de usuario del Caso TeqRuta
         asegurarUsuario("U01", "Juan Perez", "juan.perez@teqmed.cl", claveBase, RolUsuario.TECNICO);
         asegurarUsuario("U02", "Carlos Soto", "jefe@teqmed.cl", claveBase, RolUsuario.JEFE_SERVICIO);
         asegurarUsuario("U03", "Ana Rivas", "admin@teqmed.cl", claveBase, RolUsuario.ADMIN);
-        asegurarUsuario("U04", "Diego Munoz", "diego.munoz@teqmed.cl", claveBase, RolUsuario.TECNICO);
+        asegurarUsuario("U04", "Marcela Lagos", "gerencia@teqmed.cl", claveBase, RolUsuario.FINANZAS);
+        asegurarUsuario("U05", "Diego Munoz", "diego.munoz@teqmed.cl", claveBase, RolUsuario.TECNICO);
 
         if (vehiculoRepository.count() == 0) {
             vehiculoRepository.saveAll(List.of(

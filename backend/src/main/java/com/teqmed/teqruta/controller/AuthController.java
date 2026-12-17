@@ -2,6 +2,7 @@ package com.teqmed.teqruta.controller;
 
 import com.teqmed.teqruta.dto.AuthDtos.AuthResponse;
 import com.teqmed.teqruta.dto.AuthDtos.LoginRequest;
+import com.teqmed.teqruta.dto.AuthDtos.RecuperarClaveRequest;
 import com.teqmed.teqruta.dto.AuthDtos.RegistroRequest;
 import com.teqmed.teqruta.dto.AuthDtos.UsuarioDto;
 import com.teqmed.teqruta.model.RolUsuario;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -88,6 +90,33 @@ public class AuthController {
 
         String jwt = tokenService.generarToken(nuevo);
         return new AuthResponse(jwt, UsuarioDto.fromEntity(nuevo));
+    }
+
+    @PostMapping("/recuperar-clave")
+    public Map<String, String> recuperarContrasena(@RequestBody RecuperarClaveRequest req) {
+        String correo = limpiarTexto(req.correo()).toLowerCase(Locale.ROOT);
+        String nombreVerif = limpiarTexto(req.nombreVerificacion());
+        String nuevaClave = req.nuevaClave() != null ? req.nuevaClave() : "";
+
+        if (correo.isEmpty() || nombreVerif.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Complete su correo y nombre registrado para verificar identidad.");
+        }
+        if (nuevaClave.length() < 6 || nuevaClave.length() > 64) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La nueva contrasena debe tener al menos 6 caracteres.");
+        }
+
+        UsuarioEntity cuenta = usuarioRepo.findByCorreoIgnoreCase(correo)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No existe una cuenta asociada a ese correo."));
+
+        String primerNombreCuenta = cuenta.getNombre().trim().split("\\s+")[0].toLowerCase(Locale.ROOT);
+        String nombreIngresadoLower = nombreVerif.toLowerCase(Locale.ROOT);
+        if (!cuenta.getNombre().equalsIgnoreCase(nombreVerif) && !nombreIngresadoLower.contains(primerNombreCuenta)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nombre ingresado no coincide con el titular de la cuenta.");
+        }
+
+        cuenta.setClaveHash(codificadorClave.encode(nuevaClave));
+        usuarioRepo.save(cuenta);
+        return Map.of("mensaje", "Contrasena restablecida correctamente. Ya puede iniciar sesion.");
     }
 
     private String limpiarTexto(String valor) {

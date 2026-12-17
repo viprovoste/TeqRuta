@@ -15,6 +15,18 @@ data class RegistroRequestDto(
     val rol: RolUsuario
 )
 
+data class RecuperarClaveRequestDto(
+    val correo: String,
+    val nombreVerificacion: String,
+    val nuevaClave: String
+)
+
+data class ActualizarPerfilRequestDto(
+    val nombre: String,
+    val claveActual: String,
+    val nuevaClave: String
+)
+
 data class UsuarioRemotoDto(
     val id: String,
     val nombre: String,

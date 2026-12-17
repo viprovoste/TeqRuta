@@ -29,6 +29,14 @@ public class DestinosController {
         return catalogo.obtenerCatastroClinicas();
     }
 
+    @GetMapping("/ciudades")
+    public List<String> consultarCiudadesDisponibles() {
+        java.util.LinkedHashSet<String> ciudades = new java.util.LinkedHashSet<>();
+        catalogo.obtenerCatastroClinicas().forEach(d -> ciudades.add(d.getCiudad()));
+        ciudades.addAll(List.of("Concepcion", "Talcahuano", "San Pedro de la Paz", "Chillan", "Los Angeles", "Temuco"));
+        return ciudades.stream().toList();
+    }
+
     @PostMapping
     public DestinoEntity altaClinica(HttpServletRequest req, @RequestBody DestinoRequest body) {
         validarAdmin(req);

@@ -49,6 +49,9 @@ interface TeqRutaApiService {
     @GET("api/destinos")
     suspend fun obtenerDestinos(): List<DestinoClinica>
 
+    @GET("api/destinos/ciudades")
+    suspend fun obtenerCiudades(): List<String>
+
     @POST("api/destinos")
     suspend fun crearDestino(@Body request: DestinoRequestDto): DestinoClinica
 

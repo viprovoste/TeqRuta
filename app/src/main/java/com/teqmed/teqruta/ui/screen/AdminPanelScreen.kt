@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,19 +32,23 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -56,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -79,7 +82,7 @@ import com.teqmed.teqruta.ui.theme.TeqNavyDark
 import com.teqmed.teqruta.ui.theme.TeqSuccessGreen
 import com.teqmed.teqruta.viewmodel.TeqRutaViewModel
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminPanelScreen(
     navController: NavController,
@@ -89,6 +92,7 @@ fun AdminPanelScreen(
     val usuarios by viewModel.usuarios.collectAsState()
     val vehiculos by viewModel.vehiculos.collectAsState()
     val destinos by viewModel.destinos.collectAsState()
+    val ciudadesCatalogo by viewModel.ciudadesCatalogo.collectAsState()
     val tarifas by viewModel.tarifas.collectAsState()
     val traslados by viewModel.traslados.collectAsState()
     val mensajeAnimado by viewModel.mensajeExitoAnimado.collectAsState()
@@ -101,8 +105,14 @@ fun AdminPanelScreen(
 
     var tabSeleccionada by remember { mutableIntStateOf(0) }
     var mostrarModalTuerca by remember { mutableStateOf(false) }
+    var menuTecnicoExpandido by remember { mutableStateOf(false) }
+    var menuCiudadExpandido by remember { mutableStateOf(false) }
     var vehiculoPorEliminar by remember { mutableStateOf<Vehiculo?>(null) }
     var destinoPorEliminar by remember { mutableStateOf<DestinoClinica?>(null) }
+
+    LaunchedEffect(Unit) {
+        viewModel.refrescarCatalogosEnTiempoReal()
+    }
 
     val pendientesSync = traslados.count { !it.sincronizado }
     val tecnicosRegistrados = remember(usuarios) {
@@ -268,25 +278,41 @@ fun AdminPanelScreen(
                                         tipoTeclado = KeyboardType.Decimal
                                     )
 
-                                    CampoValidado(
-                                        valor = vehiculoForm.trabajadorAsignado,
-                                        onValorChange = viewModel::onVehiculoTrabajadorChange,
-                                        etiqueta = "Técnico Responsable Asignado",
-                                        icono = Icons.Default.Person,
-                                        error = vehiculoForm.errores.trabajadorAsignado
-                                    )
-
-                                    if (tecnicosRegistrados.isNotEmpty()) {
-                                        Text(
-                                            text = "Seleccionar técnico registrado:",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.DarkGray
+                                    // ComboBox alimentado desde GET /api/usuarios (end-to-end API)
+                                    ExposedDropdownMenuBox(
+                                        expanded = menuTecnicoExpandido,
+                                        onExpandedChange = { menuTecnicoExpandido = !menuTecnicoExpandido }
+                                    ) {
+                                        OutlinedTextField(
+                                            value = vehiculoForm.trabajadorAsignado,
+                                            onValueChange = viewModel::onVehiculoTrabajadorChange,
+                                            label = { Text("Técnico Responsable Asignado") },
+                                            leadingIcon = {
+                                                Icon(imageVector = Icons.Default.Person, contentDescription = null)
+                                            },
+                                            trailingIcon = {
+                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuTecnicoExpandido)
+                                            },
+                                            isError = vehiculoForm.errores.trabajadorAsignado != null,
+                                            supportingText = vehiculoForm.errores.trabajadorAsignado?.let { err ->
+                                                { Text(text = err, color = MaterialTheme.colorScheme.error) }
+                                            },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
+                                                .fillMaxWidth()
                                         )
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        ExposedDropdownMenu(
+                                            expanded = menuTecnicoExpandido,
+                                            onDismissRequest = { menuTecnicoExpandido = false }
+                                        ) {
                                             tecnicosRegistrados.forEach { tec ->
-                                                AssistChip(
-                                                    onClick = { viewModel.onVehiculoTrabajadorChange(tec.nombre) },
-                                                    label = { Text(tec.nombre, style = MaterialTheme.typography.labelSmall) }
+                                                DropdownMenuItem(
+                                                    text = { Text("${tec.nombre} (${tec.correo})") },
+                                                    onClick = {
+                                                        viewModel.onVehiculoTrabajadorChange(tec.nombre)
+                                                        menuTecnicoExpandido = false
+                                                    }
                                                 )
                                             }
                                         }
@@ -385,13 +411,45 @@ fun AdminPanelScreen(
                                         error = destinoForm.errores.nombre
                                     )
 
-                                    CampoValidado(
-                                        valor = destinoForm.ciudad,
-                                        onValorChange = viewModel::onDestinoCiudadChange,
-                                        etiqueta = "Ciudad (Concepción, Chillán, Los Ángeles, Temuco)",
-                                        icono = Icons.Default.LocationCity,
-                                        error = destinoForm.errores.ciudad
-                                    )
+                                    // ComboBox de ciudades alimentado desde GET /api/destinos/ciudades
+                                    ExposedDropdownMenuBox(
+                                        expanded = menuCiudadExpandido,
+                                        onExpandedChange = { menuCiudadExpandido = !menuCiudadExpandido }
+                                    ) {
+                                        OutlinedTextField(
+                                            value = destinoForm.ciudad,
+                                            onValueChange = viewModel::onDestinoCiudadChange,
+                                            label = { Text("Ciudad del Destino (Catálogo API)") },
+                                            leadingIcon = {
+                                                Icon(imageVector = Icons.Default.LocationCity, contentDescription = null)
+                                            },
+                                            trailingIcon = {
+                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuCiudadExpandido)
+                                            },
+                                            isError = destinoForm.errores.ciudad != null,
+                                            supportingText = destinoForm.errores.ciudad?.let { err ->
+                                                { Text(text = err, color = MaterialTheme.colorScheme.error) }
+                                            },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
+                                                .fillMaxWidth()
+                                        )
+                                        ExposedDropdownMenu(
+                                            expanded = menuCiudadExpandido,
+                                            onDismissRequest = { menuCiudadExpandido = false }
+                                        ) {
+                                            ciudadesCatalogo.forEach { ciudadItem ->
+                                                DropdownMenuItem(
+                                                    text = { Text(ciudadItem) },
+                                                    onClick = {
+                                                        viewModel.onDestinoCiudadChange(ciudadItem)
+                                                        menuCiudadExpandido = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
 
                                     CampoValidado(
                                         valor = destinoForm.direccion,

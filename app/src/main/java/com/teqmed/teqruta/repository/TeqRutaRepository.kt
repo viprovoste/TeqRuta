@@ -113,6 +113,8 @@ open class TeqRutaRepository(
             val vehiculos = api().obtenerVehiculos()
             val destinos = api().obtenerDestinos()
             val tarifas = api().obtenerTarifas()
+            val ciudades = runCatching { api().obtenerCiudades() }.getOrNull()
+                ?: destinos.map { it.ciudad }.distinct()
 
             val localesActuales = local.obtenerTraslados()
             val pendientesLocales = localesActuales.filter { !it.sincronizado }
@@ -142,7 +144,8 @@ open class TeqRutaRepository(
                 destinos = destinos,
                 tarifas = tarifas,
                 traslados = fusionados,
-                usuarios = usuariosRemotos
+                usuarios = usuariosRemotos,
+                ciudades = ciudades
             )
         }
     }
@@ -225,5 +228,6 @@ data class DatosRemotosSincronizados(
     val destinos: List<DestinoClinica>,
     val tarifas: ParametrosTarifa,
     val traslados: List<Traslado>,
-    val usuarios: List<Usuario>? = null
+    val usuarios: List<Usuario>? = null,
+    val ciudades: List<String> = emptyList()
 )

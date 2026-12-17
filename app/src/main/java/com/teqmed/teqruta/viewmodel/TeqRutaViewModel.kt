@@ -86,6 +86,11 @@ class TeqRutaViewModel(
     private val _destinos = MutableStateFlow<List<DestinoClinica>>(emptyList())
     val destinos: StateFlow<List<DestinoClinica>> = _destinos
 
+    private val _ciudadesCatalogo = MutableStateFlow(
+        listOf("Concepción", "Talcahuano", "San Pedro de la Paz", "Chillán", "Los Ángeles", "Temuco")
+    )
+    val ciudadesCatalogo: StateFlow<List<String>> = _ciudadesCatalogo
+
     private val _tarifas = MutableStateFlow(ParametrosTarifa())
     val tarifas: StateFlow<ParametrosTarifa> = _tarifas
 
@@ -208,6 +213,9 @@ class TeqRutaViewModel(
                 _destinos.value = sync.destinos
                 _tarifas.value = sync.tarifas
                 _traslados.value = sync.traslados
+                if (sync.ciudades.isNotEmpty()) {
+                    _ciudadesCatalogo.value = sync.ciudades
+                }
                 if (!sync.usuarios.isNullOrEmpty()) {
                     _usuarios.value = sync.usuarios
                 }
@@ -235,6 +243,20 @@ class TeqRutaViewModel(
                 false
             }
         )
+    }
+
+    fun refrescarCatalogosEnTiempoReal() {
+        if (repository.obtenerTokenEnMemoria() == null || _usuarioActual.value == null) return
+        viewModelScope.launch {
+            val ok = aplicarSincronizacionDesdeServidor()
+            if (ok && obtenerViajeEnCurso() == null) {
+                val destValido = _destinos.value.any { it.id == _viajeState.value.destinoId }
+                val vehValido = _vehiculos.value.any { it.patente.equals(_viajeState.value.vehiculoPatente, true) }
+                if (!destValido || !vehValido) {
+                    inicializarSeleccionPorDefectoViaje()
+                }
+            }
+        }
     }
 
     fun mostrarFeedbackAnimado(mensaje: String, esError: Boolean = false) {

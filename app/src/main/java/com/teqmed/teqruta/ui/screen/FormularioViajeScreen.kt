@@ -60,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +108,11 @@ fun FormularioViajeScreen(
     val destinos by viewModel.destinos.collectAsState()
     val vehiculos by viewModel.vehiculos.collectAsState()
     val traslados by viewModel.traslados.collectAsState()
+
+    // Actualiza en tiempo real desde la API los ComboBox de destinos y vehiculos al abrir el formulario
+    LaunchedEffect(Unit) {
+        viewModel.refrescarCatalogosEnTiempoReal()
+    }
 
     val correoActual = usuario?.correo.orEmpty()
     val viajeEnCurso = traslados.find {

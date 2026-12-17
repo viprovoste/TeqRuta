@@ -162,6 +162,7 @@ fun MapaConductorScreen(
     }
 
     LaunchedEffect(Unit) {
+        viewModel.refrescarCatalogosEnTiempoReal()
         val fineCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
         val coarseCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (fineCheck == PackageManager.PERMISSION_GRANTED || coarseCheck == PackageManager.PERMISSION_GRANTED) {

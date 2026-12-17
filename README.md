@@ -3,8 +3,17 @@
 **Asignatura:** Desarrollo de Aplicaciones Móviles (`DSY1105`)  
 **Institución:** Duoc UC – Escuela de Informática y Telecomunicaciones (Sede Concepción)  
 **Integrantes:**
-* Vicente Provoste
-* Agustín Vásquez
+* Vicente Provoste (`@viprovoste` / `@Mr-Mangozx`)
+* Agustín Vásquez (`@NoPueo1`)
+
+---
+
+## Entregables Examen Transversal (Hito 3 – EFT)
+
+* **Presentación Oficial en PDF (en este repositorio):** [`docs/Presentacion_ET_TeqRuta.pdf`](docs/Presentacion_ET_TeqRuta.pdf)
+* **Presentación Editable PPTX (plantilla oficial Duoc UC):** [`docs/Presentacion_ET_TeqRuta.pptx`](docs/Presentacion_ET_TeqRuta.pptx)
+* **Video Demostrativo de la Aplicación (Google Drive):** [Ver carpeta de Video Demostrativo en Google Drive](https://drive.google.com/drive/folders/1ienmAULa99RCQMl-skBzA0Fip-7IPXCJ)
+* **Llave de Firma Digital (`.jks`):** [`app/keystore/teqruta-release.jks`](app/keystore/teqruta-release.jks) (configurada en `signingConfigs` de [`app/build.gradle.kts`](app/build.gradle.kts))
 
 ---
 
@@ -49,6 +58,7 @@ Incluye además **registro de usuarios**, **recuperación de contraseña** desde
   * `app/src/test/`: Pruebas unitarias con **Kotest**, **JUnit 5**, **MockK** y **Coroutines Test**.
 * `backend/` — Microservicio API REST en **Spring Boot 3.4** (Java 21 + Maven + H2 persistente en `./data/teqruta_db`):
   * `controller/`, `service/`, `repository/`, `model/`, `security/` (`TokenService`, `AuthInterceptor`).
+* `docs/` — Presentación del Examen Transversal en formato PDF (`Presentacion_ET_TeqRuta.pdf`) y PowerPoint editable (`Presentacion_ET_TeqRuta.pptx`).
 
 ---
 
@@ -60,8 +70,9 @@ Incluye además **registro de usuarios**, **recuperación de contraseña** desde
 * `POST /api/auth/registro` — Registro de nueva cuenta con hash BCrypt.
 * `POST /api/auth/recuperar-clave` — Restablecimiento validado de contraseña.
 * `GET /api/usuarios` | `GET /api/usuarios/me` | `PUT /api/usuarios/perfil` — Gestión de cuentas y edición de perfil.
-* `GET / POST / PUT / DELETE /api/vehiculos` — CRUD de flota de vehículos (autorizado a `ADMIN`).
-* `GET / POST / PUT / DELETE /api/destinos` — CRUD de catastro de clínicas y hospitales (autorizado a `ADMIN`).
+* `GET / POST / PUT / DELETE /api/vehiculos` — CRUD de flota de vehículos y carga en tiempo real de ComboBox de patentes.
+* `GET / POST / PUT / DELETE /api/destinos` — CRUD de catastro de clínicas/hospitales y carga en tiempo real de ComboBox de destinos.
+* `GET /api/destinos/ciudades` — Catálogo dinámico de ciudades operativas para poblar selectores desde la API.
 * `GET / PUT /api/tarifas` — Consulta y actualización centralizada de tarifas de combustible y desgaste.
 * `GET /api/traslados` — Listado filtrado según rol (el técnico solo recibe sus propios traslados).
 * `POST /api/traslados/iniciar` — Apertura de traslado validando disponibilidad y odómetro del vehículo.
@@ -122,3 +133,12 @@ ngrok http 8080
 * **Ubicación de la llave `.jks`:** `app/keystore/teqruta-release.jks`
 * **Configuración Gradle:** Definida en `signingConfigs` dentro de `app/build.gradle.kts` (`keyAlias = "teqruta_key"`).
 * **Generar APK Firmado:** En Android Studio ir a **Build -> Generate Signed App Bundle or APK -> APK**, seleccionar `app/keystore/teqruta-release.jks` (o ejecutar `./gradlew assembleRelease`). El instalador firmado se genera en `app/build/outputs/apk/release/app-release.apk`.
+
+---
+
+## 8. Evidencia de Trabajo Colaborativo
+
+El desarrollo del proyecto se estructuró mediante control de versiones en Git y ramas por funcionalidad (`feature/backend-springboot`, `feature/integracion-api-retro`, `feature/pruebas-unitarias-apk`, `feature/examen-transversal`, integradas en `main`):
+* **Vicente Provoste (`@viprovoste` / `@Mr-Mangozx`):** Diseño de interfaz en Jetpack Compose (Material 3), navegación entre pantallas, integración de recursos nativos en Android (Cámara con `FileProvider` y Geolocalización GPS) y grabación del video demostrativo.
+* **Agustín Vásquez (`@NoPueo1`):** Desarrollo del microservicio REST en Spring Boot + H2 (autenticación BCrypt, JWT HS256, firma HMAC y autorización por rol), integración end-to-end con Retrofit/ngrok + API `mindicador.cl`, jerarquía POO de cálculo de costos y suite de pruebas unitarias (Kotest, MockK y JUnit 5).
+
